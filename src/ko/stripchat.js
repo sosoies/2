@@ -97,20 +97,20 @@ const CATEGORIES = [
 // 카테고리와 함께 사용할 수 없음(두 태그를 함께 지정하면 사이트가 무시함).
 const COUNTRIES = [
     ["", "전체"],
+    ["korean", "한국"],
+    ["japanese", "일본"],
+    ["chinese", "중국"],
+    ["american", "미국"],
+    ["russian", "러시아"],
+    ["ukrainian", "우크라이나"],
     ["italian", "이탈리아"],
     ["spanish", "스페인"],
     ["french", "프랑스"],
     ["german", "독일"],
     ["romanian", "루마니아"],
-    ["russian", "러시아"],
-    ["ukrainian", "우크라이나"],
     ["colombian", "콜롬비아"],
     ["brazilian", "브라질"],
-    ["american", "미국"],
-    ["japanese", "일본"],
-    ["chinese", "중국"],
-    ["indian", "인도"],
-    ["arab", "아랍"],
+    
 ];
 
 // 필터 슬러그 → /api/front/models의 filterGroupTags에서 허용하는 ID.
