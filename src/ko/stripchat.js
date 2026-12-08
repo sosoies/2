@@ -1,0 +1,1566 @@
+const mangayomiSources = [
+    {
+        "name": "Stripchat",
+        "lang": "en",
+        "baseUrl": "https://stripchat.com",
+        "apiUrl": "",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=stripchat.com",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.3.20",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/stripchat.js",
+    },
+];
+
+// 파트너용 공개 API(go.stripchat.com)를 통한 Stripchat 라이브 방송. Cloudflare를
+// 거치지 않으며 라이브 중인 각 모델의 썸네일, 시청자 수, 다중 화질 영상 링크를 제공함:
+//   GET https://go.stripchat.com/api/models?limit=60&offset=…&tag=girls/milfs&isNew=true
+// 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
+// 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
+const BASE = "https://stripchat.com";
+const VERSION = "1.3.20";
+const API = "https://go.stripchat.com/api/models";
+const FRONT = "https://stripchat.com/api/front/models";
+const PER_PAGE = 60;
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+
+const GENDERS = [
+    ["girls", "여성"],
+    ["couples", "커플"],
+    ["trans", "트랜스"],
+    ["men", "남성"],
+];
+
+// 확인된 카테고리(2026-11-10): tag=girls/<이름> 지정 시 목록이 실제로 변경됨.
+// 사이트에서 무시되는 값: featured / recommended(«추천» = 목록 기본 순서, 즉 인기순),
+// hd, stockings.
+const CATEGORIES = [
+    ["", "전체"],
+    ["outdoor", "야외"],
+    ["mobile", "모바일"],
+    ["vr", "VR"],
+    ["interactive-toys", "인터랙티브 토이"],
+    ["lovense", "러브센스"],
+    ["cam2cam", "캠투캠"],
+    ["cheapest-privates", "저렴한 프라이빗"],
+    ["milfs", "MILF"],
+    ["mature", "성숙한"],
+    ["granny", "60세 이상"],
+    ["asian", "아시안"],
+    ["latin", "라틴"],
+    ["ebony", "흑인"],
+    ["white", "백인"],
+    ["blondes", "금발"],
+    ["brunettes", "갈색 머리"],
+    ["redheads", "붉은 머리"],
+    ["big-tits", "큰 가슴"],
+    ["small-tits", "작은 가슴"],
+    ["big-ass", "큰 엉덩이"],
+    ["curvy", "글래머"],
+    ["bbw", "통통한 체형"],
+    ["athletic", "건강미/운동선수"],
+    ["petite", "아담한 체형"],
+    ["hairy", "털이 많은"],
+    ["tattoos", "문신"],
+    ["piercings", "피어싱"],
+    ["glasses", "안경"],
+    ["lingerie", "란제리"],
+    ["cosplay", "코스프레"],
+    ["office", "오피스"],
+    ["shower", "샤워"],
+    ["oil-show", "오일 쇼"],
+    ["dancing", "댄스"],
+    ["striptease", "스트립티즈"],
+    ["smoking", "흡연"],
+    ["foot-fetish", "발 페티시"],
+    ["masturbation", "자위"],
+    ["fingering", "핑거링"],
+    ["dildo-or-vibrator", "딜도 및 바이브레이터"],
+    ["squirt", "스쿼트"],
+    ["blowjob", "펠라치오"],
+    ["deepthroat", "딥스로트"],
+    ["anal", "애널"],
+    ["double-penetration", "더블 페네트레이션"],
+    ["fisting", "피스팅"],
+    ["ahegao", "아헤가오"],
+    ["spanking", "스팽킹"],
+    ["bdsm", "BDSM"],
+    ["roleplay", "역할극"],
+    ["lesbians", "레즈비언"],
+    ["group-sex", "그룹 섹스"],
+];
+
+// 확인된 국가: tag=girls/<국가> 지정 시 해당 국가 또는 언어의 모델을 반환함.
+// 카테고리와 함께 사용할 수 없음(두 태그를 함께 지정하면 사이트가 무시함).
+const COUNTRIES = [
+    ["", "전체"],
+    ["italian", "이탈리아"],
+    ["spanish", "스페인"],
+    ["french", "프랑스"],
+    ["german", "독일"],
+    ["romanian", "루마니아"],
+    ["russian", "러시아"],
+    ["ukrainian", "우크라이나"],
+    ["colombian", "콜롬비아"],
+    ["brazilian", "브라질"],
+    ["american", "미국"],
+    ["japanese", "일본"],
+    ["chinese", "중국"],
+    ["indian", "인도"],
+    ["arab", "아랍"],
+];
+
+// 필터 슬러그 → /api/front/models의 filterGroupTags에서 허용하는 ID.
+// 여기에 없는 항목은 파트너 API를 사용함(해당 API에는 presets 필드가 없음).
+const TAG_IDS = {
+    milfs: "ageMilf", mature: "ageMature", granny: "ageOld",
+    asian: "ethnicityAsian", latin: "ethnicityLatino", ebony: "ethnicityEbony",
+    white: "ethnicityWhite", indian: "ethnicityIndian", arab: "ethnicityMiddleEastern",
+    blondes: "hairColorBlonde", brunettes: "hairColorBrown", redheads: "hairColorRed",
+    petite: "bodyTypePetite", athletic: "bodyTypeAthletic", curvy: "bodyTypeCurvy", bbw: "bodyTypeBBW",
+    italian: "tagLanguageItalian", spanish: "tagLanguageSpanish", french: "tagLanguageFrench",
+    german: "tagLanguageGerman", romanian: "tagLanguageRomanian", russian: "tagLanguageRussian",
+    ukrainian: "tagLanguageUkrainian", colombian: "tagLanguageColombian", brazilian: "tagLanguageBrazilian",
+    american: "tagLanguageUSModels", japanese: "tagLanguageJapanese", chinese: "tagLanguageChinese",
+    vr: "autoTagVr", mobile: "mobile", "interactive-toys": "autoTagInteractiveToy", lovense: "autoTagLovense",
+    "dildo-or-vibrator": "doDildoOrVibrator",
+};
+
+const STATUS_TEXT = {
+    public: "현재 방송 중",
+    private: "프라이빗 쇼 진행 중",
+    p2p: "프라이빗 쇼 진행 중",
+    groupShow: "그룹 쇼 진행 중",
+    virtualPrivate: "프라이빗 쇼 진행 중",
+    p2pVoice: "프라이빗 쇼 진행 중",
+    idle: "잠시 자리 비움",
+    off: "오프라인",
+};
+
+class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this.client = new Client();
+        // 목록에서 확인된 모델: 상세 화면과 영상 재생 시 여기서 다시 찾음.
+        this.seen = {};
+    }
+
+    getHeaders(url) {
+        return { "User-Agent": UA, "Referer": BASE + "/" };
+    }
+
+    playerHeaders(user) {
+        return { "Referer": BASE + "/" + user, "Origin": BASE, "User-Agent": UA };
+    }
+
+    async json(url) {
+        var res;
+        try {
+            res = await this.client.get(url, { "Referer": BASE + "/", "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" });
+        } catch (e) {
+            try {
+                res = await this.client.get(url, { "Referer": BASE + "/" });
+            } catch (e2) {
+                throw new Error("Stripchat이 응답하지 않습니다(연결 문제). 네트워크를 확인하고 다시 시도를 눌러주세요.");
+            }
+        }
+        var body = String(res.body || "");
+        // 법적 의무 연령 인증(이탈리아 기준): 사용자가 웹뷰에서 직접 수행하며
+        // 우회하지 않음.
+        if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) {
+            throw new Error("Stripchat에서 연령 인증을 요구합니다(이탈리아 법적 의무). 웹뷰를 눌러 인증을 완료한 뒤 돌아와서 다시 시도를 눌러주세요.");
+        }
+        if (res.statusCode >= 400) throw new Error("Stripchat이 오류 " + res.statusCode + "(으)로 응답했습니다. 다시 시도를 눌러주세요.");
+        try {
+            return JSON.parse(body);
+        } catch (e) {
+            throw new Error("Stripchat이 목록 대신 웹페이지를 반환했습니다. 연령 또는 보안 인증이 필요할 수 있습니다. 웹뷰를 눌러 완료한 뒤 다시 시도를 눌러주세요.");
+        }
+    }
+
+    pick(filters, name, fallback) {
+        var value = fallback;
+        (filters || []).forEach(function (f) {
+            if (!f || f.type_name !== "SelectFilter" || f.name !== name) return;
+            var opt = (f.values || [])[f.state || 0];
+            if (opt) value = opt.value;
+        });
+        return value;
+    }
+
+    thumb(m) {
+        // 아바타가 아닌 라이브 미리보기 썸네일. 홈 JSON에 snapshotTimestamp + id가 있으면
+        // https://img.doppiocdn.com/thumbs/<ts>/<id> 형식을 사용함(200 image/webp 확인됨).
+        // /previews/와 /avatars/ 같은 상대 경로는 앱에서 비어 있게 됨.
+        if (m && m.id && (m.snapshotTimestamp || m.popularSnapshotTimestamp)) {
+            return "https://img.doppiocdn.com/thumbs/" + (m.snapshotTimestamp || m.popularSnapshotTimestamp) + "/" + m.id;
+        }
+        var list = m ? [m.snapshotUrl, m.popularSnapshotUrl, m.previewUrlThumbBig, m.previewUrl, m.previewUrlThumbSmall] : [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && /^https?:/i.test(String(list[i]))) return list[i];
+        }
+        return "";
+    }
+
+    card(m) {
+        m._at = Date.now();
+        this.seen[String(m.username).toLowerCase()] = m;
+        var viewers = m.viewersCount ? " · 시청자 " + m.viewersCount + "명" : "";
+        return { name: m.username + viewers, imageUrl: this.thumb(m), link: "/" + m.username + "#id=" + m.id };
+    }
+
+    async models(page, opts) {
+        var extra = opts.country || opts.category;
+        var tag = (opts.gender || "girls") + (extra ? "/" + extra : "");
+        var url = API + "?limit=" + PER_PAGE + "&offset=" + ((page - 1) * PER_PAGE) + "&tag=" + encodeURIComponent(tag).replace(/%2F/g, "/");
+        if (opts.isNew) url += "&isNew=true";
+        if (opts.sort) url += "&sortBy=" + encodeURIComponent(opts.sort);
+        var data = await this.json(url);
+        var list = (data && data.models) || [];
+        return { raw: list, total: (data && data.total) || 0 };
+    }
+
+    // 재생 가능한 방송만 선별: 공개 상태이고 스트림이 있는 항목. «여성» 아래에
+    // 커플 항목이 많이 섞여 나오므로, 여성 항목이 10명 이상 남으면 제외함.
+    // 공개 라이브 조건: status가 public이고, isLive/isOnline 값이 있는 경우 false가 아니어야 함.
+    // 사이트 홈은 isLive가 없는 항목을 빼지만, groupShow와 private는 유지함.
+    isPublicLive(m) {
+        if (!m || !m.username) return false;
+        if (String(m.status || "") !== "public") return false;
+        if (m.isLive === false || m.isOnline === false) return false;
+        return true;
+    }
+
+    watchable(list, gender) {
+        var self = this;
+        var ok = list.filter(function (m) { return self.isPublicLive(m) && m.stream && m.stream.url; });
+        if (gender === "girls") {
+            var girls = ok.filter(function (m) { return !m.gender || m.gender === "female"; });
+            if (girls.length >= 10) ok = girls;
+        }
+        return ok;
+    }
+
+    // presets 정보가 없으면 유지. 있으면 최소 720(720p, 960p, 1080p, 60fps 포함) 이상이어야 함.
+    offersHd(m) {
+        var list = m && (m.presets || (m.broadcastSettings && m.broadcastSettings.presets));
+        if (!list) return true;
+        var best = 0;
+        for (var i = 0; i < list.length; i++) {
+            var n = parseInt(String(list[i]), 10) || 0;
+            if (n > best) best = n;
+        }
+        return best >= 720;
+    }
+
+    withStream(m) {
+        if (m && m.hlsPlaylist && (!m.stream || !m.stream.url)) m.stream = { url: m.hlsPlaylist };
+        return m;
+    }
+
+    primaryTag(gender) {
+        if (gender === "men" || gender === "couples" || gender === "trans") return gender;
+        return "girls";
+    }
+
+    // stripchat.com을 우선 사용하고, 응답이 없을 때만 ita.stripchat.com을 사용함.
+    async apiFirst(path, refererPath) {
+        var hosts = [BASE, "https://ita.stripchat.com"];
+        var last = null;
+        for (var i = 0; i < hosts.length; i++) {
+            try {
+                var res = await this.apiJson(hosts[i] + path, {
+                    "Referer": hosts[i] + (refererPath || "/"),
+                    "Accept": "application/json, text/plain, */*",
+                    "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+                });
+                if (res && res.data && res.status < 500) return res;
+                last = res;
+            } catch (e) {}
+        }
+        return last || { status: 0, data: null, body: "" };
+    }
+
+    // /api/front/models 한 페이지 조회(presets 포함). null이면 해당 필터가 지원되지 않음.
+    async frontBatch(offset, opts, sort) {
+        var slug = (opts && (opts.country || opts.category)) || "";
+        if (opts && opts.isNew && !slug) slug = "new";
+        var tagId = slug === "new" ? "autoTagNew" : TAG_IDS[slug];
+        if (slug && !tagId) return null;
+        var path = "/api/front/models?limit=" + PER_PAGE + "&offset=" + offset + "&primaryTag=" + this.primaryTag(opts && opts.gender);
+        if (tagId) path += "&filterGroupTags=" + encodeURIComponent(JSON.stringify([[tagId]]));
+        if (sort) path += "&sortBy=" + encodeURIComponent(sort);
+        var res = await this.apiFirst(path, "/");
+        if (!res.data || !res.data.models) return null;
+        if (tagId && !res.data.models.length && !(res.data.filteredCount > 0)) return null;
+        var total = res.data.filteredCount || res.data.totalCount || 0;
+        return { raw: res.data.models, more: offset + res.data.models.length < total && res.data.models.length >= PER_PAGE };
+    }
+
+    // 필터로 걸러진 만큼 추가 API 페이지를 불러와 앱의 한 페이지를 HD 방으로 채움.
+    async fillFront(page, opts, sort) {
+        var key = [opts && opts.gender, opts && opts.category, opts && opts.country, opts && opts.isNew, sort].join("|");
+        if (!this._buckets) this._buckets = {};
+        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
+        var bucket = this._buckets[key];
+        var need = page * PER_PAGE;
+        var guard = 0;
+        while (bucket.items.length < need && bucket.more && bucket.api < 8 && guard < 8) {
+            guard++;
+            bucket.api++;
+            var batch;
+            try {
+                batch = await this.frontBatch((bucket.api - 1) * PER_PAGE, opts, sort);
+            } catch (e) {
+                bucket.more = false;
+                bucket.miss = true;
+                break;
+            }
+            if (!batch) {
+                bucket.more = false;
+                bucket.miss = true;
+                break;
+            }
+            if (!batch.raw.length) {
+                bucket.more = false;
+                break;
+            }
+            var seen = {};
+            bucket.items.forEach(function (m) { seen[m.id || m.username] = 1; });
+            var self = this;
+            var hd = [];
+            batch.raw.forEach(function (m) {
+                if (!self.offersHd(m)) return;
+                self.withStream(m);
+                hd.push(m);
+            });
+            this.watchable(hd, (opts && opts.gender) || "").forEach(function (m) {
+                var id = m.id || m.username;
+                if (seen[id]) return;
+                seen[id] = 1;
+                bucket.items.push(m);
+            });
+            bucket.more = batch.more;
+        }
+        if (bucket.miss && !bucket.items.length) return null;
+        var slice = bucket.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+        return {
+            list: slice.map(function (m) { return this.card(m); }, this),
+            hasNextPage: bucket.items.length > page * PER_PAGE || bucket.more,
+        };
+    }
+
+    async page(page, opts) {
+        var self = this;
+        var r;
+        // 국가/카테고리가 없는 여성 목록: 사이트에 커플이 많이 섞여 있어 앱 한 페이지당
+        // 사이트 두 페이지를 가져와 제외 후에도 약 40명 정도 남게 함.
+        if ((opts.gender || "girls") === "girls" && !opts.country && !opts.category) {
+            var both = await Promise.all([this.models(page * 2 - 1, opts), this.models(page * 2, opts)]);
+            r = { raw: both[0].raw.concat(both[1].raw), total: both[1].total || both[0].total, last: both[1].raw.length };
+        } else {
+            r = await this.models(page, opts);
+            r.last = r.raw.length;
+        }
+        var seenIds = {};
+        var cards = this.watchable(r.raw, opts.gender || "girls").filter(function (m) {
+            if (seenIds[m.id]) return false;
+            seenIds[m.id] = true;
+            return true;
+        }).map(function (m) { return self.card(m); });
+        return { list: cards, hasNextPage: r.last >= PER_PAGE };
+    }
+
+    guestCard(session) {
+        if (session && session.user) return null;
+        var host = ((session && session.origin) || "https://ita.stripchat.com").replace("https://", "");
+        return {
+            name: "게스트 · " + VERSION + " · " + host + " · user=아니요",
+            imageUrl: "",
+            link: "/#ospite",
+        };
+    }
+
+    diagText(session, where) {
+        var host = ((session && session.origin) || "https://ita.stripchat.com").replace("https://", "");
+        var who = session && session.user ? "예" : "아니요";
+        return (where ? where + ": " : "") + "Stripchat " + VERSION + " · " + host + " · user=" + who + ".";
+    }
+
+    withDiag(result, page) {
+        if (!result || page !== 1) return result;
+        var note = this.guestCard(this._session);
+        if (!note) return result;
+        return { list: [note].concat(result.list || []), hasNextPage: !!result.hasNextPage };
+    }
+
+    // 인기순 = 시청자 수가 많은 방송 중 라이브 여성 모델 순.
+    // 공개 API(go.stripchat.com)가 sortBy=viewersCount로 정렬해 반환함.
+    async getPopular(page) {
+        return this.page(page, { gender: "girls", sort: "viewersCount" });
+    }
+
+    async getLatestUpdates(page) {
+        // «오늘의 추천»: filterGroupTags [["recommended"]], sortBy=recommendedScore.
+        // 불러오지 못하면 대체 목록을 표시하지 않음.
+        if (page === 1 && this._session && !this._session.user) this._session = null;
+        var tips = await this.fillRecommended(page);
+        if (tips && (tips.list.length || page > 1)) return this.withDiag(tips, page);
+        throw new Error(this.diagText(this._session, "최신순") + " 오늘의 추천 목록을 가져오지 못했습니다. 다른 목록을 표시하지 않습니다.");
+    }
+
+    v2HomeUrl(origin, topLimit) {
+        return origin + "/api/front/v2/models?primaryTag=girls&limit=24&topLimit=" + topLimit
+            + "&favoritesLimit=24&msBlock=true&byw=false&flags=0&rcmGrp=A&rbCnGr=true&iem=true"
+            + "&decMb=true&dmv=false&ctryTop=true&mlfv=false&rectf=false&iig=true&sac=true&nic=true&shFv=true";
+    }
+
+    async featuredModels(topLimit) {
+        var session = await this.ensureSession();
+        var origins = [];
+        if (session && session.origin) origins.push(session.origin);
+        ["https://ita.stripchat.com", BASE].forEach(function (host) {
+            if (origins.indexOf(host) === -1) origins.push(host);
+        });
+        var last = "비어 있음";
+        for (var i = 0; i < origins.length; i++) {
+            var res;
+            try {
+                res = await this.apiJson(this.v2HomeUrl(origins[i], topLimit), this.sessionHeaders(origins[i], session, origins[i] + "/"));
+            } catch (e) {
+                last = "응답 없음";
+                continue;
+            }
+            if (!res.data) {
+                last = "HTTP " + res.status;
+                continue;
+            }
+            var blocks = res.data.blocks || [];
+            for (var j = 0; j < blocks.length; j++) {
+                if (blocks[j] && blocks[j].id === "topStreamsModels" && (blocks[j].models || []).length) return blocks[j].models;
+            }
+            last = "topStreamsModels 없음";
+        }
+        throw new Error("인기순: 추천 블록이 없습니다 (" + last + ").");
+    }
+
+    // 추천 블록에서는 사이트 순서를 유지함. ≥720p 필터를 적용하면 상위 방(480p인
+    // 경우가 많음)이 빠져 훨씬 아래 순위 모델이 올라오면서 다른 목록처럼 보임.
+    keepFeatured(m) {
+        if (!m || !m.username) return false;
+        if (m.status && String(m.status) !== "public") return false;
+        if (m.isLive === false || m.isOnline === false) return false;
+        this.withStream(m);
+        return true;
+    }
+
+    keepListed(m) {
+        if (!this.isPublicLive(m) || !this.offersHd(m)) return false;
+        this.withStream(m);
+        return true;
+    }
+
+    async fillFeatured(page) {
+        if (!this._feat) this._feat = { items: [], got: 0, more: true };
+        var need = page * PER_PAGE;
+        var guard = 0;
+        while (this._feat.items.length < need && this._feat.more && guard < 8) {
+            guard++;
+            var top = 61 + (guard - 1) * 60;
+            var models = await this.featuredModels(top);
+            if (guard > 1 && models.length <= this._feat.got) {
+                this._feat.more = false;
+                break;
+            }
+            this._feat.got = models.length;
+            var items = [];
+            var seen = {};
+            var self = this;
+            models.forEach(function (m) {
+                var id = m && (m.id || m.username);
+                if (!id || seen[id] || !self.keepFeatured(m)) return;
+                seen[id] = 1;
+                items.push(m);
+            });
+            this._feat.items = items;
+            if (models.length < top) this._feat.more = false;
+        }
+        var slice = this._feat.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+        return {
+            list: slice.map(function (m) { return this.card(m); }, this),
+            hasNextPage: this._feat.items.length > page * PER_PAGE || this._feat.more,
+        };
+    }
+
+    async fillRecommended(page) {
+        var session = await this.ensureSession();
+        var key = "recommended";
+        if (!this._buckets) this._buckets = {};
+        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
+        var bucket = this._buckets[key];
+        var need = page * PER_PAGE;
+        var flags = "&userRole=user&nic=true&rcmGrp=A&rbCnGr=true&iem=true&decMb=true&dmv=false&ctryTop=true&mlfv=false&rectf=false&iig=true&sac=true";
+        var origins = [];
+        if (session && session.origin) origins.push(session.origin);
+        ["https://ita.stripchat.com", BASE].forEach(function (host) {
+            if (origins.indexOf(host) === -1) origins.push(host);
+        });
+        var guard = 0;
+        while (bucket.items.length < need && bucket.more && bucket.api < 8 && guard < 8) {
+            guard++;
+            bucket.api++;
+            var offset = (bucket.api - 1) * PER_PAGE;
+            var path = "/api/front/models?limit=60&offset=" + offset + "&primaryTag=girls&filterGroupTags="
+                + encodeURIComponent("[[\"recommended\"]]") + "&sortBy=recommendedScore" + flags;
+            var res = null;
+            for (var i = 0; i < origins.length; i++) {
+                try {
+                    res = await this.apiJson(origins[i] + path, this.sessionHeaders(origins[i], session, origins[i] + "/girls/recommended"));
+                } catch (e) {
+                    res = null;
+                }
+                if (res && res.data && res.data.models) break;
+            }
+            var models = (res && res.data && res.data.models) || [];
+            if (!models.length) {
+                bucket.more = false;
+                if (!bucket.items.length) bucket.miss = true;
+                break;
+            }
+            var seen = {};
+            bucket.items.forEach(function (m) { seen[m.id || m.username] = 1; });
+            var self = this;
+            models.forEach(function (m) {
+                var id = m && (m.id || m.username);
+                if (!id || seen[id] || !self.keepFeatured(m)) return;
+                seen[id] = 1;
+                bucket.items.push(m);
+            });
+            var total = (res.data.filteredCount || res.data.totalCount || 0);
+            bucket.more = offset + models.length < total && models.length >= 60;
+        }
+        if (bucket.miss && !bucket.items.length) return null;
+        var slice = bucket.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+        return {
+            list: slice.map(function (m) { return this.card(m); }, this),
+            hasNextPage: bucket.items.length > page * PER_PAGE || bucket.more,
+        };
+    }
+
+    async search(query, page, filters) {
+        var text = String(query || "").trim();
+        var link = text.match(/stripchat\.com\/([A-Za-z0-9_-]+)/i);
+        if (link) text = link[1];
+        var show = this.pick(filters, "표시", "");
+        if (show === "fav" || show === "fav_all") return this.favorites(page, show === "fav_all");
+        var opts = {
+            gender: this.pick(filters, "성별", "girls"),
+            category: this.pick(filters, "카테고리", ""),
+            country: this.pick(filters, "국가", ""),
+            isNew: show === "new",
+        };
+        if (!text) {
+            var listed = await this.fillFront(page, opts, "stripRanking").catch(function () { return null; });
+            if (listed && listed.list.length) return this.withDiag(listed, page);
+            return this.withDiag(await this.page(page, opts), page);
+        }
+        // 사이트는 /api/front/v4/models/search/suggestion?query=로 검색함
+        // (DianaGlow_가 첫 결과로 status public 반환 확인됨).
+        if (page > 1) return { list: [], hasNextPage: false };
+        if (this._session && !this._session.user) this._session = null;
+        var session = await this.ensureSession();
+        var origins = [];
+        if (session && session.origin) origins.push(session.origin);
+        ["https://ita.stripchat.com", BASE].forEach(function (host) {
+            if (origins.indexOf(host) === -1) origins.push(host);
+        });
+        var tag = this.primaryTag(opts.gender);
+        var path = "/api/front/v4/models/search/suggestion?query=" + encodeURIComponent(text) + "&primaryTag=" + tag + "&limit=60";
+        var res = null;
+        var last = "응답 없음";
+        for (var i = 0; i < origins.length; i++) {
+            try {
+                res = await this.apiJson(origins[i] + path, this.sessionHeaders(origins[i], session, origins[i] + "/search/" + encodeURIComponent(text)));
+            } catch (e) {
+                res = null;
+                last = "응답 없음";
+                continue;
+            }
+            if (res && res.data && res.data.models) { last = ""; break; }
+            last = res ? "HTTP " + res.status : "응답 없음";
+            res = null;
+        }
+        if (!res || !res.data) throw new Error(this.diagText(session, "검색") + " 검색이 응답하지 않았습니다 (" + last + ").");
+        var models = res.data.models || [];
+        if (!models.length) throw new Error(this.diagText(session, "검색") + " «" + text + "»에 대한 검색 결과가 없습니다.");
+        var self = this;
+        var hits = models.map(function (m) {
+            if (!m || !m.username) return null;
+            self.withStream(m);
+            var c = self.card(m);
+            if (!self.keepFeatured(m)) {
+                var label = STATUS_TEXT[m.status] || "방송 중 아님";
+                c.name = m.username + " · " + label;
+            }
+            return c;
+        }).filter(function (c) { return !!c; });
+        if (!hits.length) throw new Error(this.diagText(session, "검색") + " «" + text + "»에 대한 검색 결과가 없습니다.");
+        return this.withDiag({ list: hits, hasNextPage: false }, 1);
+    }
+
+    user(url) {
+        var raw = String(url || "");
+        var id = (raw.match(/#id=(\d+)/) || ["", ""])[1];
+        var name = (raw.split("#")[0].split("?")[0].match(/([A-Za-z0-9_-]+)\/?$/) || ["", ""])[1];
+        return { name: name, id: id };
+    }
+
+    // 모델 정보: 2분 이내에 본 목록에 있으면(영상 링크는 바뀌지 않음) 재사용하고,
+    // 그렇지 않으면 최신 상태를 확인하기 위해 라이브 목록에서 찾음.
+    async model(u) {
+        var key = u.name.toLowerCase();
+        var known = this.seen[key];
+        if (known && Date.now() - (known._at || 0) < 120000) return known;
+        var self = this;
+        var fresh = null;
+        var genders = ["girls", "couples", "trans", "men"];
+        for (var g = 0; g < genders.length && !fresh; g++) {
+            var pages = await Promise.all([1, 2, 3].map(function (p) {
+                return self.models(p, { gender: genders[g] }).catch(function () { return { raw: [] }; });
+            }));
+            pages.forEach(function (r) {
+                r.raw.forEach(function (m) {
+                    if (!fresh && m && (String(m.username).toLowerCase() === key || (u.id && String(m.id) === u.id))) fresh = m;
+                });
+            });
+        }
+        if (!fresh) fresh = await this.frontByName(u.name);
+        if (fresh) {
+            fresh._at = Date.now();
+            this.seen[key] = fresh;
+        }
+        return fresh || known || null;
+    }
+
+    // 파트너 API 상위 목록에 없을 때 실제 방 상태를 조회함.
+    async frontByName(name) {
+        if (!name) return null;
+        var res;
+        try {
+            res = await this.apiFirst("/api/front/v4/models/search/group/username?query=" + encodeURIComponent(name) + "&primaryTag=girls&limit=8", "/");
+        } catch (e) {
+            return null;
+        }
+        var models = (res.data && res.data.models) || [];
+        var key = String(name).toLowerCase();
+        for (var i = 0; i < models.length; i++) {
+            if (models[i] && String(models[i].username).toLowerCase() === key) return this.withStream(models[i]);
+        }
+        return null;
+    }
+
+    // ita.stripchat.com 도메인도 있으며 로그인 후 웹뷰가 해당 도메인에 머무를 수 있음.
+    // Mangayomi는 마지막으로 방문한 주소의 쿠키를 유지하고 다른 쪽 쿠키를 지울 수 있어
+    // 로그인(및 Cloudflare) 상태가 한쪽 도메인에만 유효할 수 있으므로 둘 다 시도하고
+    // 동작하는 주소를 기억함.
+    // 즐겨찾기와 홈: stripchat.com(baseUrl, 웹뷰 및 API) 우선. 응답이 없을 때만 ita 사용.
+    siteHosts() {
+        var all = [BASE, "https://ita.stripchat.com"];
+        var first = this._site;
+        if (first && all.indexOf(first) !== -1 && first !== BASE) {
+            return [BASE, first];
+        }
+        return all;
+    }
+
+    // 페이지의 window.__PRELOADED_STATE__ = {…} 추출: 중괄호를 세어 객체를 가져옴
+    // (뒤에 «;»나 같은 <script> 안의 다른 코드가 이어질 수 있음).
+    preloadedState(body) {
+        this._stateError = "";
+        // 페이지 코드(예: «"__PRELOADED_STATE__" in window»)에도 이름이 등장하므로
+        // 실제 값이 할당되는 위치를 찾음.
+        var re = /__PRELOADED_STATE__["']?\]?\s*=(?!=)\s*/g, m, start = -1;
+        while ((m = re.exec(body)) !== null) {
+            var after = body.slice(re.lastIndex, re.lastIndex + 12);
+            if (after.charAt(0) === "{") { start = re.lastIndex; break; }
+            var jp = after.match(/^JSON\.parse\(\s*(["'])/);
+            if (jp) {
+                var q = jp[1], k = re.lastIndex + jp[0].length, str = "";
+                while (k < body.length && body.charAt(k) !== q) {
+                    if (body.charAt(k) === "\\") { str += body.substr(k, 2); k += 2; } else { str += body.charAt(k); k++; }
+                }
+                try { return JSON.parse(JSON.parse('"' + str.replace(/\\'/g, "'").replace(/^"|([^\\])"/g, '$1\\"') + '"')); } catch (e) {
+                    this._stateError = "JSON.parse 상태를 읽을 수 없음";
+                    return null;
+                }
+            }
+        }
+        if (start === -1) {
+            this._stateError = "페이지에 상태 값이 없음";
+            return null;
+        }
+        var depth = 0, inStr = false, esc = false;
+        for (var j = start; j < body.length; j++) {
+            var ch = body.charAt(j);
+            if (inStr) {
+                if (esc) esc = false;
+                else if (ch === "\\") esc = true;
+                else if (ch === '"') inStr = false;
+            } else if (ch === '"') inStr = true;
+            else if (ch === "{") depth++;
+            else if (ch === "}" && --depth === 0) {
+                var raw = body.slice(start, j + 1);
+                try { return JSON.parse(raw); } catch (e) {}
+                // 순수 JSON이 아닌 자바스크립트 객체 리터럴(난독화/압축 코드 값) 처리.
+                try {
+                    return JSON.parse(this.jsToJson(raw));
+                } catch (e2) {
+                    this._stateError = "상태를 읽을 수 없음 (" + String(e2.message || e2).slice(0, 40) + ")";
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    // 압축된 JS 객체 리터럴 → JSON 변환: 따옴표 없는 키, 작은따옴표 문자열,
+    // !0/!1, undefined 및 void 0 처리.
+    jsToJson(raw) {
+        var out = "", i = 0, n = raw.length;
+        while (i < n) {
+            var ch = raw.charAt(i);
+            if (ch === '"' || ch === "'") {
+                var q = ch, j = i + 1, str = "";
+                while (j < n && raw.charAt(j) !== q) {
+                    if (raw.charAt(j) === "\\") { str += raw.substr(j, 2); j += 2; continue; }
+                    str += raw.charAt(j) === '"' ? '\\"' : raw.charAt(j);
+                    j++;
+                }
+                if (q === "'") str = str.replace(/\\'/g, "'");
+                out += '"' + str + '"';
+                i = j + 1;
+                continue;
+            }
+            var word = raw.slice(i).match(/^[A-Za-z_$][\w$]*/);
+            if (word) {
+                var w = word[0], rest = raw.slice(i + w.length).match(/^\s*:/);
+                if (rest && /[{,]\s*$/.test(out)) out += '"' + w + '"';
+                else if (w === "undefined") out += "null";
+                else if (w === "void" && /^\s+0/.test(raw.slice(i + 4))) { out += "null"; i = i + 4 + raw.slice(i + 4).match(/^\s+0/)[0].length; continue; }
+                else out += w;
+                i += w.length;
+                continue;
+            }
+            if (ch === "!" && (raw.charAt(i + 1) === "0" || raw.charAt(i + 1) === "1")) {
+                out += raw.charAt(i + 1) === "0" ? "true" : "false";
+                i += 2;
+                continue;
+            }
+            out += ch;
+            i++;
+        }
+        return out;
+    }
+
+    // 로그인 상태가 반영되지 않는 이유를 파악하기 위한 사용자 정보 요약.
+    userInfo(d) {
+        var u = d.user;
+        var keys = Object.keys(d).slice(0, 10).join(",");
+        if (!u || typeof u !== "object") return "키: " + keys;
+        var me = u.user || u.me || u.current || u;
+        var info = function (o) {
+            return "id=" + (o && o.id !== undefined ? (o.id ? "예" : String(o.id)) : "아니요") + " username=" + (o && o.username ? "예" : "아니요") + " isGuest=" + (o ? String(o.isGuest) : "-") + (o && o.isLogged !== undefined ? " isLogged=" + o.isLogged : "");
+        };
+        return "user{" + Object.keys(u).slice(0, 12).join(",") + "} " + info(me) + " — 키: " + keys;
+    }
+
+    loggedUser(data) {
+        var me = data && data.user && (data.user.user || data.user.me || data.user);
+        return me && (me.id || me.username) && me.isGuest !== true ? me : null;
+    }
+
+    // 페이지 데이터에서 가장 긴 모델 배열(username과 id가 있는 객체들).
+    stateModels(data, me) {
+        var best = [];
+        var walk = function (x, depth) {
+            if (!x || typeof x !== "object" || depth > 8) return;
+            if (Array.isArray(x)) {
+                var models = x.filter(function (o) { return o && typeof o === "object" && o.username && o.id && (!me || o.username !== me.username); });
+                if (models.length > best.length && models.length >= x.length / 2) best = models;
+                x.forEach(function (o) { walk(o, depth + 1); });
+                return;
+            }
+            Object.keys(x).forEach(function (k) { walk(x[k], depth + 1); });
+        };
+        walk(data, 0);
+        return best;
+    }
+
+    // __PRELOADED_STATE__가 없는 페이지: 페이지 내 산재된 JSON 데이터(id가 있는
+    // «"username":"…"») 또는 카드 링크에서 모델을 추출함.
+    htmlModels(body) {
+        var text = body.replace(/\\"/g, '"').replace(/\\u002[fF]/g, "/");
+        var out = [], seen = {};
+        // 중첩 객체가 있을 수 있으므로 각 «"username":"…"» 앞에 가장 가까운 «"id":…»를 찾음.
+        var re = /["']?\busername["']?\s*:\s*["']([A-Za-z0-9_-]+)["']/g, m;
+        while ((m = re.exec(text)) !== null) {
+            var before = text.slice(Math.max(0, m.index - 1500), m.index);
+            var ids = before.match(/["']?\bid["']?\s*:\s*\d+/g);
+            var after = text.slice(m.index, m.index + 1500);
+            var id = ids ? ids[ids.length - 1].match(/(\d+)$/)[1] : (after.match(/["']?\bid["']?\s*:\s*(\d+)/) || [])[1];
+            if (!id || seen[m[1].toLowerCase()]) continue;
+            seen[m[1].toLowerCase()] = true;
+            out.push({ id: id, username: m[1], status: (after.match(/["']?\bstatus["']?\s*:\s*["'](\w+)["']/) || [])[1] });
+        }
+        if (out.length) return out;
+        var cards = /<a\b[^>]*>/g, a;
+        while ((a = cards.exec(body)) !== null) {
+            if (!/class="[^"]*model[^"]*"/i.test(a[0])) continue;
+            var name = (a[0].match(/href="(?:https?:\/\/[^"\/]+)?\/([A-Za-z0-9_-]{2,})"/) || [])[1];
+            if (!name || seen[name.toLowerCase()] || /^(favorites|girls|couples|men|trans|login|signup|tags)$/i.test(name)) continue;
+            seen[name.toLowerCase()] = true;
+            out.push({ id: "", username: name });
+        }
+        return out;
+    }
+
+    // 즐겨찾기를 찾지 못할 때 위치 단서를 수집함.
+    pageHints(body) {
+        var title = (body.match(/<title>([^<]{0,40})/i) || ["", "제목 없음"])[1];
+        var apis = {};
+        (body.match(/\/api\/front\/[A-Za-z0-9_\/{}-]+/g) || []).forEach(function (x) { apis[x] = 1; });
+        var globals = {};
+        (body.match(/window\.__?[A-Za-z_]+__?\s*=/g) || []).forEach(function (x) { globals[x.replace(/\s*=$/, "")] = 1; });
+        var bits = [];
+        var as = /__PRELOADED_STATE__["']?\]?\s*=(?!=)/.exec(body);
+        if (as) bits.push("값 «" + body.slice(as.index + as[0].length, as.index + as[0].length + 70).replace(/\s+/g, " ") + "»");
+        else bits.push("이름 «" + (body.match(/window\.__[A-Z_]+__/g) || []).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 4).join(" ") + "»");
+        // 페이지 코드가 아닌 실제 username 값이 할당된 위치만 확인함.
+        var um, ure = /username["']?\s*:\s*["']/g, k = 0;
+        while ((um = ure.exec(body)) !== null && k < 2) {
+            bits.push("«" + body.slice(Math.max(0, um.index - 15), um.index + 30).replace(/\s+/g, " ") + "»");
+            k++;
+        }
+        return (this._stateError ? this._stateError + ", " : "") + bits.join(" ") + " — " + title + ", " + Math.round(body.length / 1024) + "KB, username×" + (body.match(/username/g) || []).length +
+            ", model-list×" + (body.match(/model-list/g) || []).length +
+            (Object.keys(globals).length ? ", " + Object.keys(globals).slice(0, 4).join(" ") : "") +
+            (Object.keys(apis).length ? ", " + Object.keys(apis).slice(0, 4).join(" ") : "");
+    }
+
+    // /favorites 페이지 데이터에서 로그인 사용자 확인. 게스트일 때 user는 null이며
+    // (2026-11-10 ita.stripchat.com 확인) HTML에 카드가 없고 별도 API로 조회함.
+    viewerFrom(data) {
+        var client = data && data.configV3 && data.configV3.initialClient;
+        var user = client && client.user;
+        if (!user || typeof user !== "object") return null;
+        var id = user.id || (user.user && user.user.id);
+        if (!id) return null;
+        return { id: String(id), username: user.username || (user.user && user.user.username) || "" };
+    }
+
+    jwtFrom(data) {
+        var client = data && data.configV3 && data.configV3.initialClient;
+        var token = client && client.jwtToken;
+        return typeof token === "string" ? token : "";
+    }
+
+    // 페이지와 동일한 헤더: 로그인 토큰(initialClient.jwtToken)을 Authorization으로 전송.
+    // 토큰이 없으면 즐겨찾기 API가 빈 목록(게스트, 200) 또는 «invalid token»(401)을 반환함.
+    apiHeaders(origin, token, session) {
+        var headers = {
+            "Referer": origin + "/favorites",
+            "Origin": origin,
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+            "User-Agent": UA,
+        };
+        if (token) headers.Authorization = token;
+        if (session && session.origin === origin) {
+            if (session.cookie) headers.Cookie = session.cookie;
+            if (session.user && session.csrf) {
+                headers["X-Session-CSRF"] = session.csrf;
+                headers["X-Session-Verify"] = "1";
+            }
+            if (!token && session.jwt) headers.Authorization = session.jwt;
+        }
+        return headers;
+    }
+
+    async apiJson(url, headers) {
+        var res = await this.client.get(url, headers);
+        var body = String(res.body || "");
+        var data = null;
+        try { data = JSON.parse(body); } catch (e) {}
+        return { status: res.statusCode, data: data, body: body };
+    }
+
+    // 즐겨찾기 모델 카드 목록. 로그인 쿠키 없이 호출하면 API가 빈 models 배열과 200을
+    // 반환함. 로그인 상태에서는 /models/favorites에서 가져오고 필요 시 ID로 조회함.
+    async favoriteModels(origin, viewer, token, page, includeOffline, session) {
+        var headers = this.apiHeaders(origin, token, session);
+        var offset = (page - 1) * PER_PAGE;
+        var q = "offset=" + offset + "&sortBy=bestMatch&limit=60&mlfv=false";
+        var listed = await this.apiJson(origin + "/api/front/models/favorites?" + q, headers);
+        if (listed.status === 401 || listed.status === 403) return { auth: false, models: [], offline: [], more: false };
+        var models = (listed.data && listed.data.models) || [];
+        var total = (listed.data && (listed.data.totalCount || listed.data.filteredCount)) || models.length;
+        var offline = [];
+        if (includeOffline) {
+            var off = await this.apiJson(origin + "/api/front/models/favorites/offline?" + q, headers);
+            offline = (off.data && off.data.models) || [];
+        }
+        var auth = !!(viewer && viewer.id) || !!token;
+        if (!models.length && viewer && viewer.id) {
+            var idsRes = await this.apiJson(origin + "/api/front/users/" + encodeURIComponent(viewer.id) + "/favorites", headers);
+            if (idsRes.status === 401 || idsRes.status === 403) return { auth: false, models: [], more: false };
+            var ids = [];
+            var bag = idsRes.data || {};
+            var rawIds = bag.modelIds || bag.favoriteIds || bag.ids || [];
+            if (Array.isArray(rawIds)) {
+                rawIds.forEach(function (x) {
+                    var id = x && typeof x === "object" ? (x.id || x.modelId) : x;
+                    if (id) ids.push(String(id));
+                });
+            }
+            var slice = ids.slice(offset, offset + PER_PAGE);
+            if (slice.length) {
+                var q = slice.map(function (id) { return "favoriteIds[]=" + encodeURIComponent(id); }).join("&");
+                var batch = await this.apiJson(origin + "/api/front/models/favorites?" + q, headers);
+                models = (batch.data && batch.data.models) || [];
+                if (!models.length) {
+                    var self = this;
+                    var oneByOne = await Promise.all(slice.map(function (id) {
+                        return self.apiJson(origin + "/api/front/models/" + encodeURIComponent(id), headers).catch(function () { return { data: null }; });
+                    }));
+                    oneByOne.forEach(function (r) {
+                        if (r.data && r.data.username && r.data.id) models.push(r.data);
+                    });
+                }
+                total = ids.length;
+            }
+        }
+        return { auth: auth, models: models, offline: offline, more: total > offset + 60 };
+    }
+
+    // Mangayomi가 요청에 포함한 쿠키 이름 목록(쿠키 값은 읽거나 기록하지 않음).
+    cookieNames(res) {
+        var headers = (res && res.request && res.request.headers) || {};
+        var raw = "";
+        Object.keys(headers).forEach(function (k) {
+            if (String(k).toLowerCase() === "cookie") raw = String(headers[k] || "");
+        });
+        var names = [];
+        raw.split(";").forEach(function (part) {
+            var name = part.split("=")[0].trim();
+            if (name && names.indexOf(name) === -1) names.push(name);
+        });
+        return names;
+    }
+
+    cookieSummary(names) {
+        var other = names.filter(function (n) { return n.indexOf("ABTest_") !== 0; });
+        var session = this.sessionCookie(names);
+        var ab = names.length - other.length;
+        var rest = other.filter(function (n) { return session.indexOf(n) === -1; });
+        var shown = session.slice(0, 6).concat(rest.slice(0, 8));
+        if (ab) shown.push("ABTest×" + ab);
+        if (rest.length > 8) shown.push("+" + (rest.length - 8));
+        var sess = session.length ? "세션=" + session.join("+") : "세션=없음";
+        return names.length + " (" + sess + (shown.length ? ", " + shown.join(", ") : "") + ")";
+    }
+
+    sessionCookie(names) {
+        var hits = [];
+        (names || []).forEach(function (n) {
+            if (n.indexOf("ABTest_") === 0) return;
+            if (/session|sid$|auth|jwt/i.test(n) && hits.indexOf(n) === -1) hits.push(n);
+        });
+        return hits;
+    }
+
+    // 쿠키 적용 후 /api/front/v3/config/initial을 호출해 사용자 및 csrf 정보를 확인함.
+    // 세션 쿠키 이름이 있어도 HTML만으로는 user: null일 수 있음. 웹뷰가 주로 쓰이는
+    // ita.stripchat.com을 먼저 확인함(쿠키 값은 어디에도 기록하지 않음).
+    cookieHeader(res) {
+        var headers = (res && res.request && res.request.headers) || {};
+        var raw = "";
+        Object.keys(headers).forEach(function (k) {
+            if (String(k).toLowerCase() === "cookie") raw = String(headers[k] || "");
+        });
+        return raw;
+    }
+
+    cookiePairs(raw) {
+        var pairs = [];
+        String(raw || "").split(";").forEach(function (part) {
+            var t = part.trim();
+            if (!t) return;
+            var i = t.indexOf("=");
+            if (i <= 0) return;
+            pairs.push({ name: t.slice(0, i).trim(), value: t.slice(i + 1).trim() });
+        });
+        return pairs;
+    }
+
+    // 같은 이름의 쿠키가 여러 개면 비어 있지 않은 마지막 값을 유지함.
+    packCookies(raw, onlyAuth) {
+        var pairs = this.cookiePairs(raw);
+        var order = [];
+        var map = {};
+        var dup = 0;
+        pairs.forEach(function (p) {
+            if (Object.prototype.hasOwnProperty.call(map, p.name)) dup++;
+            else order.push(p.name);
+            if (p.value || !Object.prototype.hasOwnProperty.call(map, p.name)) map[p.name] = p.value;
+            if (p.value) map[p.name] = p.value;
+        });
+        var names = order.filter(function (n) {
+            if (!map[n]) return false;
+            if (!onlyAuth) return true;
+            return /session|remember|csrf|family|guest|locale|cf_|clearance|firstVisit|alreadyVisited|agreement/i.test(n);
+        });
+        var sessionNames = this.sessionCookie(order);
+        return {
+            header: names.map(function (n) { return n + "=" + map[n]; }).join("; "),
+            names: order,
+            dup: dup,
+            sessionNames: sessionNames,
+            sessionPresent: sessionNames.some(function (n) { return !!map[n]; }),
+            sessionEmpty: sessionNames.length > 0 && sessionNames.every(function (n) { return !map[n]; }),
+            hasCsrf: order.indexOf("__Secure-csrf_token") !== -1 || order.indexOf("csrf_token") !== -1,
+            hasFamily: order.indexOf("__Secure-family_id") !== -1 || order.indexOf("family_id") !== -1,
+        };
+    }
+
+    readClient(data) {
+        var client = data && data.initial && data.initial.client;
+        if (!client && data && data.configV3) client = data.configV3.initialClient;
+        var user = client && client.user;
+        var id = user && (user.id || user.userId || (user.user && user.user.id));
+        var dynamic = data && (data.dynamic || data.initialDynamic);
+        var jwt = "";
+        if (dynamic && typeof dynamic.jwtToken === "string") jwt = dynamic.jwtToken;
+        else if (client && typeof client.jwtToken === "string") jwt = client.jwtToken;
+        return {
+            user: id ? { id: String(id), username: user.username || (user.user && user.user.username) || "" } : null,
+            csrf: client && typeof client.csrfToken === "string" ? client.csrfToken : "",
+            jwt: jwt,
+            hasFavorites: dynamic && typeof dynamic.hasFavorites === "boolean" ? dynamic.hasFavorites : null,
+        };
+    }
+
+    async getJson(url, headers) {
+        var res = await this.client.get(url, headers);
+        var body = String(res.body || "");
+        var data = null;
+        try { data = JSON.parse(body); } catch (e) {}
+        return { status: res.statusCode, data: data, body: body, res: res };
+    }
+
+    baseHeaders(origin) {
+        return {
+            "Referer": origin + "/",
+            "Origin": origin,
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+            "User-Agent": UA,
+        };
+    }
+
+    // 토큰을 임의 생성하지 않고 세션을 확인함. 앱 기본 쿠키 → 빈 중복 정리 →
+    // 인증 관련 쿠키만 추린 헤더 순으로 시도하며 웹뷰 주소인 ita를 먼저 확인함.
+    async probeOrigin(origin) {
+        var headers = this.baseHeaders(origin);
+        var res;
+        try {
+            res = await this.getJson(origin + "/api/front/v3/config/initial", headers);
+        } catch (e) {
+            return { origin: origin, failed: true, note: { host: origin.replace("https://", ""), status: "응답 없음", user: "null", jwt: "아니요", fav: "정보 없음", cookies: "0", mode: "앱", api: "" } };
+        }
+        var sent = this.cookieHeader(res.res);
+        var packed = this.packCookies(sent, false);
+        var info = this.readClient(res.data);
+        var mode = "앱";
+        var cookie = "";
+        if (!info.user && (packed.dup || packed.sessionEmpty)) {
+            var again = this.packCookies(sent, false);
+            if (again.header) {
+                try {
+                    var res2 = await this.getJson(origin + "/api/front/v3/config/initial", Object.assign({}, headers, { "Cookie": again.header }));
+                    var info2 = this.readClient(res2.data);
+                    if (info2.user) { info = info2; mode = "중복정리"; cookie = again.header; res = res2; }
+                } catch (e2) {}
+            }
+        }
+        if (!info.user && packed.sessionNames.length) {
+            var short = this.packCookies(sent, true);
+            if (short.header && short.header !== sent) {
+                try {
+                    var res3 = await this.getJson(origin + "/api/front/v3/config/initial", Object.assign({}, headers, { "Cookie": short.header }));
+                    var info3 = this.readClient(res3.data);
+                    if (info3.user) { info = info3; mode = "핵심쿠키"; cookie = short.header; res = res3; }
+                } catch (e3) {}
+            }
+        }
+        var dynHeaders = this.baseHeaders(origin);
+        if (cookie) dynHeaders.Cookie = cookie;
+        var dyn;
+        try { dyn = await this.getJson(origin + "/api/front/v3/config/dynamic", dynHeaders); } catch (e4) { dyn = { data: null }; }
+        var extra = this.readClient(dyn.data);
+        if (!info.jwt && extra.jwt) info.jwt = extra.jwt;
+        if (extra.hasFavorites !== null) info.hasFavorites = extra.hasFavorites;
+        var note = {
+            host: origin.replace("https://", ""),
+            status: String(res.status),
+            bytes: String(res.body || "").length,
+            user: info.user ? "예" : "null",
+            jwt: info.jwt ? "예" : "아니요",
+            fav: info.hasFavorites === true ? "예" : info.hasFavorites === false ? "아니요" : "정보 없음",
+            cookies: packed.names.length + " (세션=" + (packed.sessionNames.length ? packed.sessionNames.slice(0, 4).join("+") : "없음")
+                + (packed.sessionEmpty ? " 비어있음" : packed.sessionPresent ? " 있음" : "")
+                + ", 중복=" + packed.dup
+                + ", csrf=" + (packed.hasCsrf ? "예" : "아니요")
+                + ", family=" + (packed.hasFamily ? "예" : "아니요") + ")",
+            mode: mode,
+            api: "",
+        };
+        if (res.status === 403 || res.status === 503 || /just a moment|attention required/i.test(String(res.body || "").slice(0, 4000))) {
+            note.api = "Cloudflare";
+        }
+        return {
+            origin: origin,
+            user: info.user,
+            csrf: info.csrf,
+            jwt: info.jwt,
+            cookie: cookie,
+            hasFavorites: info.hasFavorites,
+            mode: mode,
+            sessionPresent: packed.sessionPresent,
+            sessionEmpty: packed.sessionEmpty,
+            note: note,
+        };
+    }
+
+    async ensureSession() {
+        if (this._session) return this._session;
+        var hosts = ["https://ita.stripchat.com", BASE];
+        var notes = [];
+        var best = null;
+        for (var i = 0; i < hosts.length; i++) {
+            var probe = await this.probeOrigin(hosts[i]);
+            notes.push(probe.note);
+            if (!best) best = probe;
+            if (probe.user) { best = probe; break; }
+        }
+        best.notes = notes;
+        best._at = Date.now();
+        if (best.user) this._session = best;
+        else if (!this._session || !this._session.user) this._session = best;
+        return best;
+    }
+
+    sessionHeaders(origin, session, referer) {
+        var headers = this.baseHeaders(origin);
+        if (referer) headers.Referer = referer;
+        if (session && session.origin === origin) {
+            if (session.cookie) headers.Cookie = session.cookie;
+            if (session.user && session.csrf) {
+                headers["X-Session-CSRF"] = session.csrf;
+                headers["X-Session-Verify"] = "1";
+            }
+            if (session.user && session.jwt) headers.Authorization = session.jwt;
+        }
+        return headers;
+    }
+
+    // 계정 즐겨찾기 조회. 웹뷰에서 로그인한 뒤 앱이 전달하는 쿠키를 읽어
+    // 사이트와 동일한 설정 API를 요청함.
+    async favorites(page, includeOffline) {
+        if (this._session && !this._session.user) this._session = null;
+        var session = await this.ensureSession();
+        var hosts = [];
+        if (session && session.origin) hosts.push(session.origin);
+        ["https://ita.stripchat.com", BASE].forEach(function (host) {
+            if (hosts.indexOf(host) === -1) hosts.push(host);
+        });
+        var notes = (session && session.notes) ? session.notes.slice() : [];
+        var found = null;
+        var authed = false;
+        for (var h = 0; h < hosts.length && !found; h++) {
+            var origin = hosts[h];
+            var note = null;
+            for (var n = 0; n < notes.length; n++) if (notes[n].host === origin.replace("https://", "")) note = notes[n];
+            if (!note) note = { host: origin.replace("https://", ""), status: "?", user: "null", jwt: "아니요", fav: "정보 없음", cookies: "0", mode: "앱", api: "" };
+            if (note.api === "Cloudflare") continue;
+            var viewer = session && session.origin === origin ? session.user : null;
+            var token = session && session.origin === origin ? session.jwt : "";
+            if (!viewer && session && session.origin !== origin) {
+                var other = await this.probeOrigin(origin);
+                viewer = other.user;
+                token = other.jwt;
+                if (other.user) session = other;
+                note = other.note;
+            }
+            var got;
+            try {
+                got = await this.favoriteModels(origin, viewer, token, page, includeOffline, session && session.origin === origin ? session : null);
+            } catch (e) {
+                note.api = "API 응답 없음";
+                continue;
+            }
+            note.api = (viewer || (got && got.auth)) ? "로그인" : "게스트";
+            note.user = viewer ? "예" : "null";
+            if (got.models.length || (includeOffline && got.offline && got.offline.length)) found = { origin: origin, models: got.models, offline: got.offline || [], more: got.more };
+            else if (viewer || got.auth) authed = true;
+        }
+        if (!found) {
+            var lines = notes.map(function (n) {
+                return n.host + " HTTP " + n.status + ", " + (n.bytes ? Math.round(n.bytes / 1024) + "KB, " : "") + "user=" + n.user + ", jwt=" + n.jwt + ", 즐겨찾기=" + (n.fav || "정보 없음") + ", 쿠키 " + n.cookies + ", 모드=" + (n.mode || "앱") + (n.api ? ", " + n.api : "");
+            });
+            var anySession = session && (session.sessionPresent || session.sessionEmpty);
+            var cf = notes.length && notes.every(function (n) { return n.api === "Cloudflare" || n.status === "응답 없음"; });
+            if (authed) throw new Error("Stripchat 즐겨찾기 " + VERSION + ": 계정은 인식되었지만 목록이 비어 있습니다. " + lines.join(" | "));
+            if (cf) throw new Error("Stripchat " + VERSION + "에서 보안 확인(Cloudflare)을 요구합니다. 웹뷰를 눌러 페이지가 열릴 때까지 기다린 뒤 다시 시도를 눌러주세요. " + lines.join(" | "));
+            var limit = !anySession
+                ? " 웹뷰에서 가져온 쿠키 중 세션 쿠키가 없습니다."
+                : session.sessionEmpty
+                    ? " 가져온 세션 쿠키가 비어 있어 이전 값이 로그인 값을 덮어썼습니다. Mangayomi가 도메인 구분 없이 이름=값 형태로만 쿠키를 저장하는 한계 때문입니다."
+                    : " 세션 쿠키는 있으나 ita 및 stripchat.com의 /api/front/v3/config/initial이 여전히 게스트로 응답합니다. 사이트가 웹뷰 localStorage에도 세션을 보관하는데 Mangayomi 확장 요청에는 함께 전송되지 않습니다.";
+            throw new Error("Stripchat 즐겨찾기 " + VERSION + ". " + lines.join(" | ") + "." + limit);
+        }
+        this._site = found.origin;
+        this._session = session && session.origin === found.origin ? session : this._session;
+        var gotModels = found.models || [];
+        var offlineModels = includeOffline ? (found.offline || []) : [];
+        var more = found.more;
+        var self = this;
+        var seenIds = {};
+        var list = [];
+        gotModels.forEach(function (o) {
+            if (!o || !o.username || seenIds[String(o.username).toLowerCase()]) return;
+            seenIds[String(o.username).toLowerCase()] = true;
+            var known = self.seen[String(o.username).toLowerCase()];
+            var c = known ? self.card(known) : { name: o.username, imageUrl: self.thumb(o), link: "/" + o.username + (o.id ? "#id=" + o.id : "") };
+            if (!known) self.seen[String(o.username).toLowerCase()] = Object.assign({ _at: 0 }, o);
+            c.name = "● " + String(c.name).replace(/^● /, "");
+            list.push(c);
+        });
+        if (includeOffline) {
+            offlineModels.forEach(function (o) {
+                if (!o || !o.username || seenIds[String(o.username).toLowerCase()]) return;
+                seenIds[String(o.username).toLowerCase()] = true;
+                var known = self.seen[String(o.username).toLowerCase()];
+                var c = known ? self.card(known) : { name: o.username, imageUrl: self.thumb(o), link: "/" + o.username + (o.id ? "#id=" + o.id : "") };
+                if (!known) self.seen[String(o.username).toLowerCase()] = Object.assign({ _at: 0 }, o);
+                c.name = String(c.name).replace(/^● /, "");
+                var label = STATUS_TEXT[o.status] || "";
+                if (label) c.name = c.name + " · " + label;
+                list.push(c);
+            });
+        }
+        if (!list.length) {
+            if (page > 1) return { list: [], hasNextPage: false };
+            throw new Error("현재 라이브 중인 즐겨찾기 모델이 없습니다. «내 즐겨찾기(오프라인 포함)»를 선택해 보세요.");
+        }
+        return this.withDiag({ list: list, hasNextPage: !!more }, page);
+    }
+
+    // status가 없는 경우 /api/front/models에서 status, isLive, hlsPlaylist를 보완함.
+    async enrichFavoriteStatus(models) {
+        var pending = {};
+        models.forEach(function (m) {
+            if (!m || m.status) return;
+            if (m.username) pending[String(m.username).toLowerCase()] = m;
+            if (m.id) pending["#" + m.id] = m;
+        });
+        if (!Object.keys(pending).length) return;
+        for (var offset = 0; offset <= 120; offset += 60) {
+            var res;
+            try {
+                res = await this.apiFirst("/api/front/models?limit=60&offset=" + offset + "&primaryTag=girls", "/");
+            } catch (e) {
+                break;
+            }
+            var list = (res.data && res.data.models) || [];
+            if (!list.length) break;
+            list.forEach(function (m) {
+                var hit = pending["#" + m.id] || pending[String(m.username || "").toLowerCase()];
+                if (!hit || hit.status) return;
+                if (m.status) hit.status = m.status;
+                if (hit.isLive == null) hit.isLive = m.isLive;
+                if (hit.isOnline == null) hit.isOnline = m.isOnline;
+                if (!hit.hlsPlaylist && m.hlsPlaylist) hit.hlsPlaylist = m.hlsPlaylist;
+            });
+        }
+    }
+
+    // 목록에 없는 모델(예: 시청자가 적은 즐겨찾기)의 경우 모델 번호로 사이트가
+    // 사용하는 스트림 주소를 직접 확인함.
+    async streamById(id) {
+        var tries = [
+            "https://edge-hls.saawsedge.com/hls/" + id + "/master/" + id + "_auto.m3u8",
+            "https://edge-hls.saawsedge.com/hls/" + id + "/master/" + id + "_480p.m3u8",
+            "https://edge-hls.doppiocdn.com/hls/" + id + "/master/" + id + "_auto.m3u8",
+        ];
+        for (var i = 0; i < tries.length; i++) {
+            try {
+                var res = await this.client.get(tries[i], { "Referer": BASE + "/", "Origin": BASE, "User-Agent": UA });
+                if (res.statusCode < 400 && String(res.body || "").indexOf("#EXTM3U") !== -1) return tries[i];
+            } catch (e) {}
+        }
+        return "";
+    }
+
+    async getDetail(url) {
+        var u = this.user(url);
+        if (!u.name) {
+            if (String(url || "").indexOf("#ospite") !== -1) {
+                throw new Error("Stripchat " + VERSION + ": 사이트가 로그인 상태를 인식하지 못했습니다. 로그인이 요청에 전달되기 전까지는 인기순, 추천, 즐겨찾기가 게스트 기준으로 표시됩니다.");
+            }
+            throw new Error("인식할 수 없는 Stripchat 링크입니다.");
+        }
+        var m = await this.model(u);
+        var status = m ? String(m.status || "off") : "off";
+        var live = !!(m && status === "public" && m.stream && m.stream.url);
+        var statusText = STATUS_TEXT[status] || (m ? "공개 방송 중 아님" : "오프라인(또는 상위 라이브 목록에 없음)");
+        var lines = [statusText];
+        if (m && m.viewersCount) lines.push("시청자 " + m.viewersCount + "명");
+        if (m && m.languages && m.languages.length) lines.push("언어: " + m.languages.join(", "));
+        return {
+            name: u.name,
+            imageUrl: m ? this.thumb(m) : undefined,
+            link: "/" + u.name + (m && m.id ? "#id=" + m.id : ""),
+            description: lines.join("\n\n"),
+            genre: ["라이브"],
+            status: live ? 0 : 5,
+            chapters: [{ name: live ? "▶ 라이브 방송" : "라이브 방송 (" + statusText.toLowerCase() + ")", url: "/" + u.name + (m && m.id ? "#id=" + m.id : "") }],
+        };
+    }
+
+    async getVideoList(url) {
+        var u = this.user(url);
+        var m = await this.model(u);
+        if ((!m || !m.stream) && (u.id || (m && m.id))) {
+            var hid = u.id || m.id;
+            var earlyHeaders = this.playerHeaders(u.name);
+            var earlyNote = "";
+            try {
+                var early = await this.publicVideos(hid, u.name, earlyHeaders, m && m.gender);
+                earlyNote = early.note;
+                if (early.videos.length) return early.videos;
+            } catch (e) {}
+            var direct = await this.streamById(hid);
+            if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("라이브", earlyNote), headers: earlyHeaders }];
+        }
+        if (!m || m.status !== "public" || !m.stream) {
+            var st = m ? (STATUS_TEXT[m.status] || "공개 방송 중이 아님") : "오프라인";
+            throw new Error(u.name + ": " + st.toLowerCase() + ". 나중에 다시 시도하거나 다른 방을 선택해 주세요.");
+        }
+        var headers = this.playerHeaders(u.name);
+        var id = (m && m.id) || u.id;
+        // 파트너 API는 240p와 480p만 제공함. 공개 방 정보에서 전체 공개 제공 시
+        // 720p와 1080p도 확인하며 실제 영상 세그먼트 응답이 있는 것만 사용함.
+        // 임의 추측한 «source»(_160p) 파일은 404를 반환하므로 사용하지 않고 해독도 하지 않음.
+        var out = [];
+        var note = "";
+        if (id) {
+            try {
+                var offered = await this.publicVideos(id, u.name, headers, m && m.gender);
+                out = offered.videos;
+                note = offered.note;
+            } catch (e) {
+                out = [];
+                note = "방 프리셋 정보를 읽지 못함";
+            }
+        }
+        if (!out.length) {
+            var urls = m.stream.urls || {};
+            var seen = {};
+            var add = function (u2, label) {
+                if (!u2 || seen[u2]) return;
+                seen[u2] = true;
+                out.push({ url: u2, originalUrl: u2, quality: label, headers: headers });
+            };
+            var keys = Object.keys(urls).filter(function (k) { return k !== "original"; }).sort(function (a, b) {
+                return (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0);
+            });
+            var origLabel = "원본";
+            Object.keys(urls).forEach(function (k) {
+                if (k !== "original" && urls[k] === urls.original) origLabel = "원본 · " + k;
+            });
+            add(urls.original, origLabel);
+            keys.forEach(function (k) { add(urls[k], k); });
+            add(m.stream.url, "라이브");
+            if (out.length) out[0].quality = this.withNote(out[0].quality, note);
+        }
+        if (!out.length) throw new Error(u.name + " 님의 라이브 영상을 찾지 못했습니다. 웹뷰에서 확인해 보세요.");
+        return out;
+    }
+
+    withNote(label, note) {
+        if (!note) return label;
+        return label + " (" + note + ")";
+    }
+
+    cleanPresets(list) {
+        var names = [];
+        (list || []).forEach(function (name) {
+            if (/^\d+p\d*$/.test(name) && names.indexOf(name) === -1) names.push(name);
+        });
+        names.sort(function (a, b) {
+            var pa = a.match(/^(\d+)p(\d+)?$/), pb = b.match(/^(\d+)p(\d+)?$/);
+            var ra = (parseInt(pa[1], 10) * 1000) + (pa[2] ? parseInt(pa[2], 10) : 0);
+            var rb = (parseInt(pb[1], 10) * 1000) + (pb[2] ? parseInt(pb[2], 10) : 0);
+            return rb - ra;
+        });
+        return names;
+    }
+
+    // 공개 프리셋 확인: 먼저 /api/front/models(presets + hlsPlaylist)를 조회하고,
+    // 상위 목록에 없으면 방 페이지를 확인함. /v2/models/username/…/cam 엔드포인트는
+    // 여기서 418을 반환하므로 사용하지 않음.
+    async presetInfo(name, gender) {
+        var want = String(name || "").toLowerCase();
+        var tag = gender === "male" ? "men" : (gender === "maleFemale" || gender === "females") ? "couples" : gender === "tranny" ? "trans" : "girls";
+        var tags = tag === "girls" ? ["girls"] : [tag, "girls"];
+        for (var t = 0; t < tags.length; t++) {
+            var pages = await Promise.all([0, 60, 120].map(function (offset) {
+                return this.apiFirst("/api/front/models?limit=60&offset=" + offset + "&primaryTag=" + tags[t], "/").catch(function () { return { data: null }; });
+            }, this));
+            for (var p = 0; p < pages.length; p++) {
+                var models = (pages[p].data && pages[p].data.models) || [];
+                for (var i = 0; i < models.length; i++) {
+                    if (!models[i] || String(models[i].username).toLowerCase() !== want) continue;
+                    var presets = models[i].presets || (models[i].broadcastSettings && models[i].broadcastSettings.presets) || [];
+                    return { presets: this.cleanPresets(presets), hls: models[i].hlsPlaylist || "", source: "api" };
+                }
+            }
+        }
+        var page;
+        try {
+            page = await this.client.get(BASE + "/" + encodeURIComponent(name), {
+                "Referer": BASE + "/",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+                "User-Agent": UA,
+            });
+            if (!page || page.statusCode >= 400) {
+                page = await this.client.get("https://ita.stripchat.com/" + encodeURIComponent(name), {
+                    "Referer": "https://ita.stripchat.com/",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
+                    "User-Agent": UA,
+                });
+            }
+        } catch (e) {
+            return { presets: [], hls: "", source: "" };
+        }
+        var text = String((page && page.body) || "").replace(/\\u0022/g, '"').replace(/\\\//g, "/");
+        if (!page || page.statusCode >= 400 || text.indexOf("broadcastSettings") === -1) return { presets: [], hls: "", source: "" };
+        var found = text.match(/"broadcastSettings"\s*:\s*\{[\s\S]{0,900}?"presets"\s*:\s*\[([^\]]*)\]/);
+        var names = [];
+        if (found) {
+            var re = /"(\d+p\d*)"/g, mm;
+            while ((mm = re.exec(found[1])) !== null) {
+                if (names.indexOf(mm[1]) === -1) names.push(mm[1]);
+            }
+        }
+        var hls = (text.match(/https:\/\/edge-hls\.[^"'\s]+\/master\/\d+_\d+p\d*\.m3u8/) || [""])[0];
+        return { presets: this.cleanPresets(names), hls: hls, source: names.length ? "page" : "" };
+    }
+
+    // 공개 화질 조회. /api/front/models에서 HTML 없이 presets와 hlsPlaylist를 얻음.
+    // playable()이 실제 영상 세그먼트를 확인한 화질만 유지함. _160p 접미사 추측이나
+    // 해독은 하지 않으며, HD 재생이 안 될 때 480p 폴백 사유를 함께 안내함.
+    async publicVideos(id, name, headers, gender) {
+        var info = await this.presetInfo(name, gender);
+        var names = info.presets;
+        if (!names.length) return { videos: [], note: "방 프리셋 정보를 읽지 못함" };
+        var best = parseInt(names[0], 10) || 0;
+        if (best <= 480) return { videos: [], note: "해당 방은 " + names[0] + "만 송출 중" };
+        var out = [];
+        for (var i = 0; i < names.length && i < 6; i++) {
+            var url = info.hls && /_\d+p\d*\.m3u8/.test(info.hls)
+                ? info.hls.replace(/_\d+p\d*\.m3u8/, "_" + names[i] + ".m3u8")
+                : "https://edge-hls.doppiocdn.media/hls/" + id + "/master/" + id + "_" + names[i] + ".m3u8";
+            if (await this.playable(url, headers)) {
+                out.push({ url: url, originalUrl: url, quality: names[i], headers: headers });
+            }
+        }
+        if (out.length && (parseInt(out[0].quality, 10) || 0) > 480) return { videos: out, note: "" };
+        return { videos: [], note: "HD가 사이트에서 보호됨: Stripchat 플레이어에서만 가능" };
+    }
+
+    // 계정 상태 등에서 세그먼트 경로가 숨겨진 광고/대체 스트림
+    // («#EXT-X-MOUFLON:FILE/URI» 및 가짜 «media.mp4» 세그먼트)은 플레이어가
+    // 멈출 수 있으므로 제외하고 일반 방송 스트림을 유지함.
+    adPlaylist(body, url) {
+        var text = String(body || "");
+        var where = text + "\n" + String(url || "");
+        if (/MOUFLON-ADVERT/i.test(where)) return true;
+        if (/\/cpa\//i.test(where)) return true;
+        if (/PLAYLIST-TYPE:\s*VOD/i.test(text)) return true;
+        if (/#EXT-X-ENDLIST/i.test(text)) return true;
+        return false;
+    }
+
+    // 변형 재생목록을 따라가며(302 리다이렉트 포함) 광고, VOD, ENDLIST 또는 해당 방이
+    // 아닌 세그먼트를 걸러냄.
+    async playable(url, headers) {
+        try {
+            var res = await this.client.get(url, headers);
+            var body = String((res && res.body) || "");
+            var finalUrl = (res && res.request && res.request.url) || url;
+            if (body.indexOf("#EXT-X-STREAM-INF") !== -1) {
+                var next = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; })[0];
+                if (!next) return false;
+                url = /^https?:/i.test(next) ? next : url.replace(/[^\/]*$/, "") + next;
+                res = await this.client.get(url, headers);
+                body = String((res && res.body) || "");
+                finalUrl = (res && res.request && res.request.url) || url;
+            }
+            if (this.adPlaylist(body, finalUrl) || this.adPlaylist(body, url)) return false;
+            if (/#EXT-X-MOUFLON:(FILE|URI)/.test(body)) return false;
+            var segs = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; });
+            if (!segs.length || segs.some(function (l) { return /(^|\/)media\.mp4(\?|$)/.test(l); })) return false;
+            var id = (String(url).match(/\/(\d{5,})/) || [])[1];
+            if (id && !segs.some(function (l) { return l.indexOf(id) !== -1; })) return false;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    getFilterList() {
+        var options = function (pairs) {
+            return pairs.map(function (p) { return { type_name: "SelectOption", name: p[1], value: p[0] }; });
+        };
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "열 수 있는 라이브 방송만 표시합니다. 국가와 카테고리는 함께 적용되지 않으며, 국가를 선택하면 국가가 우선 적용됩니다. «내 즐겨찾기»는 로그인이 필요합니다. 웹뷰를 눌러 Stripchat에 로그인하세요.",
+            },
+            { type_name: "SelectFilter", name: "성별", state: 0, values: options(GENDERS) },
+            { type_name: "SelectFilter", name: "국가", state: 0, values: options(COUNTRIES) },
+            { type_name: "SelectFilter", name: "카테고리", state: 0, values: options(CATEGORIES) },
+            {
+                type_name: "SelectFilter",
+                name: "표시",
+                state: 0,
+                values: options([
+                    ["", "전체"],
+                    ["new", "신규만"],
+                    ["fav", "내 즐겨찾기(계정)"],
+                    ["fav_all", "내 즐겨찾기(오프라인 포함)"],
+                ]),
+            },
+        ];
+    }
+
+    getSourcePreferences() {
+        return [];
+    }
+}

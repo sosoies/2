@@ -1,0 +1,450 @@
+const mangayomiSources = [
+    {
+        "name": "Chaturbate",
+        "lang": "en",
+        "baseUrl": "https://chaturbate.com",
+        "apiUrl": "",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=chaturbate.com",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.3.6",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/chaturbate.js",
+    },
+];
+
+// Chaturbate 라이브 방송. 사이트가 직접 사용하는 JSON API 기반:
+//   목록  /api/ts/roomlist/room-list/?limit=&offset=&genders=&hashtags=&keywords=&new_cams=
+//   방송  /api/chatvideocontext/<이름>/  → 공개 방일 때 hls_source 제공
+const BASE = "https://chaturbate.com";
+const PER_PAGE = 60;
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+
+const GENDERS = [
+    ["f", "여성"],
+    ["c", "커플"],
+    ["t", "트랜스"],
+    ["m", "남성"],
+    ["", "전체"],
+];
+
+const HASHTAGS = [
+    ["", "전체"],
+    ["italian", "이탈리아(#italian)"],
+    ["squirt", "스쿼트"],
+    ["bigboobs", "큰 가슴"],
+    ["lovense", "러브센스(인터랙티브 토이)"],
+    ["milf", "MILF"],
+    ["mature", "성숙한"],
+    ["asian", "아시안"],
+    ["latina", "라틴"],
+    ["ebony", "흑인"],
+    ["bigass", "큰 엉덩이"],
+    ["curvy", "글래머"],
+    ["bbw", "통통한 체형"],
+    ["smalltits", "작은 가슴"],
+    ["petite", "아담한 체형"],
+    ["hairy", "털이 많은"],
+    ["anal", "애널"],
+    ["feet", "발"],
+    ["lesbian", "레즈비언"],
+    ["blonde", "금발"],
+    ["redhead", "붉은 머리"],
+    ["tattoo", "문신"],
+    ["natural", "자연산"],
+    ["bdsm", "BDSM"],
+    ["domination", "도미네이션"],
+    ["cosplay", "코스프레"],
+    ["ohmibod", "OhMiBod"],
+];
+
+const STATUS_TEXT = {
+    public: "현재 방송 중",
+    private: "프라이빗 쇼 진행 중",
+    hidden: "프라이빗 쇼 진행 중",
+    group: "그룹 쇼 진행 중",
+    away: "잠시 자리 비움",
+    offline: "오프라인",
+};
+
+class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this.client = new Client();
+    }
+
+    // 표지 및 썸네일: Mangayomi가 이미지 요청 시 이 헤더를 사용함.
+    getHeaders(url) {
+        return { "User-Agent": UA };
+    }
+
+    headers(origin) {
+        return { "Referer": (origin || BASE) + "/", "Accept-Language": "it-IT,it;q=0.9,en;q=0.8" };
+    }
+
+    // 이탈리아어 버전인 it.chaturbate.com도 있으며 인증 및 로그인 후 웹뷰가 해당
+    // 주소에 머무를 수 있음. Mangayomi는 마지막으로 방문한 주소의 쿠키만 유지하고
+    // 다른 쪽 쿠키를 지울 수 있어 인증/로그인이 한쪽 도메인에만 유효할 수 있으므로
+    // 두 도메인을 모두 시도하고 동작하는 주소를 기억함.
+    hosts() {
+        var first = this._host || BASE;
+        var other = first === BASE ? "https://it.chaturbate.com" : BASE;
+        return [first, other];
+    }
+
+    // path = "/api/…". 선택적 check(data): false면 현재 주소의 응답이 적절하지
+    // 않은 것(예: 로그인 없는 팔로우 목록)으로 보고 다른 주소를 시도함.
+    async json(path, check) {
+        var hosts = this.hosts();
+        var lastError = null, lastData;
+        for (var i = 0; i < hosts.length; i++) {
+            try {
+                var data = await this.jsonFrom(hosts[i] + path, hosts[i]);
+                lastData = data;
+                if (check && data && !check(data)) continue;
+                this._host = hosts[i];
+                return data;
+            } catch (e) {
+                lastError = e;
+            }
+        }
+        if (lastData !== undefined) return lastData;
+        throw lastError;
+    }
+
+    async jsonFrom(url, origin) {
+        var res;
+        try {
+            res = await this.client.get(url, this.headers(origin));
+        } catch (e) {
+            throw new Error("Chaturbate가 응답하지 않습니다(연결 문제). 네트워크를 확인하고 다시 시도를 눌러주세요.");
+        }
+        var body = String(res.body || "");
+        // 법적 의무 연령 인증(이탈리아 기준: Yoti, Face Scan, AgeKey). 우회하지
+        // 않으며 사용자가 웹뷰에서 직접 완료하면 앱이 동일 세션을 사용함. 일정 시간
+        // 비활성 상태 후 사이트가 다시 요구할 수 있음.
+        if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000)) ||
+            /^\s*\{/.test(body) && /"(?:code|error|detail|status)"\s*:\s*"[^"]*age[ _-]?verif/i.test(body.slice(0, 2000))) {
+            throw new Error(this.erroreEta());
+        }
+        if (res.statusCode === 403 || res.statusCode === 429 || /<title>\s*(just a moment|attention required)/i.test(body)) {
+            throw new Error(this.erroreControllo());
+        }
+        if (res.statusCode === 404) return null;
+        if (res.statusCode >= 400) throw new Error("Chaturbate가 오류 " + res.statusCode + "(으)로 응답했습니다. 다시 시도를 눌러주세요.");
+        try {
+            return JSON.parse(body);
+        } catch (e) {
+            throw new Error(this.errorePagina());
+        }
+    }
+
+    pick(filters, name, fallback) {
+        var value = fallback;
+        (filters || []).forEach(function (f) {
+            if (!f || f.type_name !== "SelectFilter" || f.name !== name) return;
+            var opt = (f.values || [])[f.state || 0];
+            if (opt) value = opt.value;
+        });
+        return value;
+    }
+
+    async rooms(page, opts) {
+        var url = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE + "&offset=" + ((page - 1) * PER_PAGE);
+        if (opts.gender && !opts.follow) url += "&genders=" + opts.gender;
+        if (opts.hashtag) url += "&hashtags=" + encodeURIComponent(opts.hashtag);
+        if (opts.keywords) url += "&keywords=" + encodeURIComponent(opts.keywords);
+        if (opts.newCams) url += "&new_cams=true";
+        // 팔로우 방: follow=true(오프라인 포함 시 offline=true) 파라미터로 동일
+        // 목록을 요청함. 웹뷰 로그인으로 전달된 쿠키가 있을 때만 동작하며, 로그인
+        // 없으면 사이트가 follow를 무시하고 is_following이 false인 일반 목록을 반환함.
+        if (opts.follow) url += "&follow=true" + (opts.offline ? "&offline=true" : "");
+        // 팔로우: 한쪽 주소에서 로그인 상태가 확인되지 않으면(is_following이 false)
+        // 다른 주소를 시도함.
+        var data = await this.json(url, opts.follow ? function (d) {
+            var r = (d && d.rooms) || [];
+            return !r.length || r.some(function (x) { return x.is_following; });
+        } : null);
+        var rooms = (data && data.rooms) || [];
+        if (opts.follow && page === 1) {
+            if (rooms.length && !rooms.some(function (r) { return r.is_following; })) {
+                throw new Error("팔로우한 방을 보려면 계정에 로그인해야 합니다. 웹뷰를 눌러 Chaturbate가 열리면 로그인한 뒤 돌아와서 다시 시도를 눌러주세요.");
+            }
+            if (!rooms.length) {
+                throw new Error(opts.offline ? "아직 팔로우한 방이 없습니다." : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요.");
+            }
+        }
+        // 열 수 있는 공개 라이브 방만 선별하며, 오프라인 팔로우 방은 모두 포함함.
+        var list = rooms.filter(function (r) {
+            return r && r.username && (opts.offline || !r.current_show || r.current_show === "public");
+        }).map(function (r) {
+            var viewers = r.num_users ? " · 시청자 " + r.num_users + "명" : "";
+            return {
+                name: r.username + viewers,
+                imageUrl: r.img || "https://thumb.live.mmcdn.com/riw/" + r.username + ".jpg",
+                link: "/" + r.username + "/",
+            };
+        });
+        var total = (data && data.total_count) || 0;
+        return { list: list, hasNextPage: rooms.length >= PER_PAGE && (!total || page * PER_PAGE < total) };
+    }
+
+    setting(key) {
+        try { return new SharedPreferences().get(key); } catch (e) { return null; }
+    }
+
+    // TV 앱은 Mly를 노출함. 휴대폰에는 이 이름이 없으며 웹뷰, 다중 화질,
+    // 최대 1080p 시작 등 기존 동작을 그대로 유지함.
+    onTv() {
+        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+    }
+
+    erroreEta() {
+        if (this.onTv()) return "Chaturbate에서 연령 인증 또는 로그인이 필요합니다. «로그인»을 누르면 이 앱 안에서 페이지가 열립니다. Yoti(휴대폰 QR 코드 포함)를 완료하거나 계정에 로그인한 뒤 뒤로 가기를 눌러주세요. 인증 정보는 유지되며 우회할 수 없습니다.";
+        return "Chaturbate에서 연령 인증을 요구합니다(이탈리아 법적 의무). 웹뷰를 눌러 방법(Yoti, Face Scan, AgeKey) 중 하나를 선택해 완료한 뒤 돌아와서 다시 시도를 눌러주세요. 일정 시간 비활성 상태 후 사이트가 다시 요구할 수 있습니다.";
+    }
+
+    erroreControllo() {
+        if (this.onTv()) return "Chaturbate에서 브라우저 확인을 요구합니다. «로그인»을 눌러 페이지에서 확인을 완료한 뒤 뒤로 가기를 눌러주세요. 유지되며 우회할 수 없습니다.";
+        return "Chaturbate에서 보안 확인을 요구합니다. 웹뷰를 눌러 통과한 뒤 다시 시도를 눌러주세요.";
+    }
+
+    errorePagina() {
+        if (this.onTv()) return "Chaturbate가 데이터 대신 웹페이지를 반환했습니다. 연령 인증이나 확인이 필요합니다. «로그인»을 눌러 완료한 뒤 뒤로 가기를 눌러주세요. 정보가 유지됩니다.";
+        return "Chaturbate가 목록 대신 웹페이지를 반환했습니다. 연령 또는 보안 인증이 필요할 수 있습니다. 웹뷰를 눌러 완료한 뒤 다시 시도를 눌러주세요.";
+    }
+
+    // 인기순: 라이브 중인 여성 캠걸(시청자 수 순), 또는 설정에서 선택한 경우
+    // 팔로우한 방 목록.
+    async getPopular(page) {
+        if (this.setting("cb_popular_follow") === true) return this.rooms(page, { follow: true });
+        return this.rooms(page, { gender: "f" });
+    }
+
+    // 최신순: 사이트의 신규 캠걸 목록.
+    async getLatestUpdates(page) {
+        return this.rooms(page, { gender: "f", newCams: true });
+    }
+
+    async search(query, page, filters) {
+        var text = String(query || "").trim();
+        // 방 링크나 주소를 붙여넣으면 해당 방을 바로 염.
+        var m = text.match(/chaturbate\.com\/([A-Za-z0-9_]+)/i);
+        if (m) {
+            return { list: [{ name: m[1], imageUrl: "https://thumb.live.mmcdn.com/riw/" + m[1] + ".jpg", link: "/" + m[1] + "/" }], hasNextPage: false };
+        }
+        var gender = this.pick(filters, "성별", "f");
+        var hashtag = this.pick(filters, "해시태그", "");
+        var show = this.pick(filters, "표시", "");
+        return this.rooms(page, {
+            gender: gender,
+            hashtag: hashtag,
+            keywords: text,
+            newCams: show === "new",
+            follow: show === "follow" || show === "follow_off",
+            offline: show === "follow_off",
+        });
+    }
+
+    user(url) {
+        var raw = String(url || "").split("#")[0];
+        var m = raw.match(/(?:chaturbate\.com)?\/?([A-Za-z0-9_]+)\/?$/);
+        return m ? m[1] : "";
+    }
+
+    async context(user) {
+        var ctx = await this.json("/api/chatvideocontext/" + user + "/");
+        if (!ctx) throw new Error("Chaturbate에서 «" + user + "» 방을 찾을 수 없습니다.");
+        return ctx;
+    }
+
+    async getDetail(url) {
+        var user = this.user(url);
+        if (!user) throw new Error("인식할 수 없는 Chaturbate 링크입니다.");
+        var ctx = await this.context(user);
+        var status = String(ctx.room_status || "offline");
+        var live = status === "public" && !!ctx.hls_source;
+        var statusText = STATUS_TEXT[status] || "오프라인";
+        var lines = [statusText];
+        if (ctx.room_title) lines.push(String(ctx.room_title).replace(/<[^>]+>/g, "").trim());
+        if (ctx.num_viewers) lines.push("시청자 " + ctx.num_viewers + "명");
+        return {
+            name: user,
+            imageUrl: "https://thumb.live.mmcdn.com/riw/" + user + ".jpg",
+            link: "/" + user + "/",
+            description: lines.join("\n\n"),
+            genre: ["라이브"],
+            status: live ? 0 : 5,
+            chapters: [{ name: live ? "▶ 라이브 방송" : "라이브 방송 (" + statusText.toLowerCase() + ")", url: "/" + user + "/" }],
+        };
+    }
+
+    async getVideoList(url) {
+        if (this.onTv()) return this.videoOnTv(url);
+        var user = this.user(url);
+        var ctx = await this.context(user);
+        if (ctx.room_status !== "public" || !ctx.hls_source) {
+            var st = STATUS_TEXT[ctx.room_status] || "오프라인";
+            throw new Error(user + " 님은 현재 공개 라이브 중이 아닙니다(" + st.toLowerCase() + "). 나중에 다시 시도하거나 다른 방을 선택해 주세요.");
+        }
+        var src = String(ctx.hls_source);
+        var headers = { "Referer": BASE + "/" + user + "/", "Origin": BASE, "User-Agent": UA };
+        // 마스터 링크(llhls.m3u8?token=…)는 단 한 번만 열 수 있음. 화질 목록을
+        // 파악하기 위해 읽고, 플레이어에는 유지 가능한 개별 화질 스트림을 전달함.
+        var auto = {
+            url: src,
+            originalUrl: src,
+            quality: "자동",
+            headers: headers,
+        };
+        var variants = await this.readVariants(src, headers);
+        // 화질 확인에 사용한 링크는 소모되므로 화질 목록이 없으면 새 링크로 한 번 더
+        // 시도함. iPhone에서 «자동»(llhls.m3u8)은 계속 로딩될 수 있어 최후 수단으로 둠.
+        if (!variants.length || !variants[0].audio) {
+            var again = await this.context(user);
+            if (!again.hls_source) throw new Error(user + " 님이 방금 방송을 종료했습니다.");
+            variants = await this.readVariants(String(again.hls_source), headers);
+            if (!variants.length || !variants[0].audio) return [await this.freshAuto(user, auto)];
+        }
+        // 최대 1080p부터 시작: 모바일에서는 4K(2160p)와 1440p가 재생되지 않거나
+        // 멈추는 경우가 많으며, 플레이어에서 다른 화질도 선택할 수 있음.
+        var first = variants.filter(function (v) { return v.height <= 1080; })[0] || variants[variants.length - 1];
+        var ordered = [first].concat(variants.filter(function (v) { return v !== first; }));
+        // 오디오는 별도 트랙으로 제공됨. 앱이 첫 번째 항목의 오디오를 모든 화질에
+        // 적용하므로 오디오를 통일하고 중복 오디오 방지를 위해 «자동» 링크는 제외함.
+        var audio = first.audio || variants[0].audio;
+        return ordered.map(function (v) {
+            return {
+                url: v.url,
+                originalUrl: v.url,
+                quality: v.height + "p" + (v.fps >= 50 ? "60" : ""),
+                headers: headers,
+                audios: [{ file: audio, label: "오디오" }],
+            };
+        });
+    }
+
+    // TV에서는 오디오가 포함된 최고 화질 항목 하나만 반환하며 «자동» 및 선택
+    // 목록을 두지 않음. 마스터 링크는 한 번만 읽고 재생 가능한 개별 변형 스트림을
+    // 플레이어에 전달함.
+    async videoOnTv(url) {
+        var user = this.user(url);
+        var ctx = await this.context(user);
+        if (ctx.room_status !== "public" || !ctx.hls_source) {
+            var st = STATUS_TEXT[ctx.room_status] || "오프라인";
+            throw new Error(user + " 님은 현재 공개 라이브 중이 아닙니다(" + st.toLowerCase() + "). 나중에 다시 시도하거나 다른 방을 선택해 주세요.");
+        }
+        var headers = { "Referer": BASE + "/" + user + "/", "Origin": BASE, "User-Agent": UA };
+        var picked = await this.bestVariant(String(ctx.hls_source), headers);
+        if (!picked) {
+            var again = await this.context(user);
+            if (!again.hls_source) throw new Error(user + " 님이 방금 방송을 종료했습니다.");
+            picked = await this.bestVariant(String(again.hls_source), headers);
+            if (!picked) {
+                var fresh = String(again.hls_source);
+                return [{ url: fresh, originalUrl: fresh, quality: "최대", headers: headers }];
+            }
+        }
+        var label = picked.height ? (picked.height + "p" + (picked.fps >= 50 ? "60" : "")) : "최대";
+        var item = { url: picked.url, originalUrl: picked.url, quality: label, headers: headers };
+        if (picked.audio) item.audios = [{ file: picked.audio, label: "오디오" }];
+        return [item];
+    }
+
+    async bestVariant(src, headers) {
+        var master = "";
+        try { master = String((await this.client.get(src, headers)).body || ""); } catch (e) {}
+        var list = this.variants(master, src);
+        if (!list.length) return null;
+        var withAudio = list.filter(function (v) { return v.audio; });
+        return (withAudio.length ? withAudio : list)[0];
+    }
+
+    async readVariants(src, headers) {
+        var master = "";
+        try {
+            master = String((await this.client.get(src, headers)).body || "");
+        } catch (e) {}
+        return this.variants(master, src);
+    }
+
+    // 화질 확인에 사용한 링크는 이미 소모되었으므로 플레이어용 새 링크를 받아옴.
+    async freshAuto(user, auto) {
+        var ctx = await this.context(user);
+        if (!ctx.hls_source) throw new Error(user + " 님이 방금 방송을 종료했습니다.");
+        auto.url = auto.originalUrl = String(ctx.hls_source);
+        return auto;
+    }
+
+    // 방송 마스터 재생목록의 화질 목록(최고 화질부터): 비디오 주소와 동일 그룹의
+    // 오디오 주소(#EXT-X-MEDIA TYPE=AUDIO)를 추출함.
+    variants(master, src) {
+        var origin = (src.match(/^https?:\/\/[^\/]+/) || [""])[0];
+        var abs = function (u) { return /^https?:\/\//i.test(u) ? u : origin + (u.charAt(0) === "/" ? "" : "/") + u; };
+        var audios = {};
+        var am = /#EXT-X-MEDIA:([^\n]*TYPE=AUDIO[^\n]*)/g, a;
+        while ((a = am.exec(master)) !== null) {
+            var g = (a[1].match(/GROUP-ID="([^"]+)"/) || ["", ""])[1];
+            var u = (a[1].match(/URI="([^"]+)"/) || ["", ""])[1];
+            if (g && u && !audios[g]) audios[g] = abs(u);
+        }
+        var lines = master.split(/\r?\n/);
+        var out = [];
+        for (var i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+            var info = lines[i];
+            var next = (lines[i + 1] || "").trim();
+            if (!next || next.charAt(0) === "#") continue;
+            var res = info.match(/RESOLUTION=\d+x(\d+)/);
+            out.push({
+                height: res ? parseInt(res[1], 10) : 0,
+                fps: parseFloat((info.match(/FRAME-RATE=([\d.]+)/) || ["", "0"])[1]) || 0,
+                bandwidth: parseInt((info.match(/BANDWIDTH=(\d+)/) || ["", "0"])[1], 10) || 0,
+                url: abs(next),
+                audio: audios[(info.match(/AUDIO="([^"]+)"/) || ["", ""])[1]] || "",
+            });
+        }
+        out.sort(function (x, y) { return y.height - x.height || y.fps - x.fps || y.bandwidth - x.bandwidth; });
+        return out;
+    }
+
+    getFilterList() {
+        var options = function (pairs) {
+            return pairs.map(function (p) { return { type_name: "SelectOption", name: p[1], value: p[0] }; });
+        };
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "이름이나 키워드를 입력하거나 방 링크를 붙여넣으세요. «내 팔로우»는 로그인이 필요합니다. 웹뷰를 눌러 Chaturbate에 로그인하세요.",
+            },
+            { type_name: "SelectFilter", name: "성별", state: 0, values: options(GENDERS) },
+            { type_name: "SelectFilter", name: "해시태그", state: 0, values: options(HASHTAGS) },
+            {
+                type_name: "SelectFilter",
+                name: "표시",
+                state: 0,
+                values: options([
+                    ["", "전체"],
+                    ["new", "신규만"],
+                    ["follow", "내 팔로우(라이브)"],
+                    ["follow_off", "내 팔로우(오프라인)"],
+                ]),
+            },
+        ];
+    }
+
+    getSourcePreferences() {
+        return [
+            {
+                key: "cb_popular_follow",
+                switchPreferenceCompat: {
+                    title: "인기순 = 팔로우한 방",
+                    summary: "로그인이 필요합니다. 소스를 열고 웹뷰를 눌러(Chaturbate 열림) 로그인한 뒤 뒤로 가기를 누르세요. 로그인 상태는 앱에 저장됩니다.",
+                    value: false,
+                },
+            },
+        ];
+    }
+}

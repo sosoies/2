@@ -1,0 +1,708 @@
+const mangayomiSources = [
+    {
+        "name": "PandaTV",
+        "lang": "ko",
+        "baseUrl": "https://www.pandalive.co.kr",
+        "apiUrl": "https://api.pandalive.co.kr",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pandalive.co.kr",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.1",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/pandatv.js",
+    },
+];
+
+// PandaTV(pandalive.co.kr) 라이브 방송. 실제 접속해 확인한 사이트 공개 API:
+//   목록     POST /v1/live          orderBy, onlyNewBj, onlyRealTimeYN, limit, offset
+//   프로필   POST /v1/member/bj     userId = BJ 아이디(/play/… 주소에 쓰이는 값)
+//   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
+//   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
+// 목록 API는 키워드나 카테고리로 필터링하지 않음: 카테고리는 각 방송 항목에 있고
+// 검색은 해당 목록에서 수행함. 쿠키, 비밀번호, 인증 토큰은 전송하지 않음.
+// 19+, 팬방, 유료, 비밀번호 방은 열지 않음.
+const SITE = "https://www.pandalive.co.kr";
+const API = "https://api.pandalive.co.kr";
+const PER_PAGE = 24;
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// rule34tv.js와 동일한 용어 기준. 이 검사는 비활성화하지 않음.
+// «hololive» 안의 «loli»는 해당하지 않음: 전체 단어 단위로 확인함.
+// «childhood friend», «child-bearing», 성씨 «Young»은 이 목록에 해당하지 않음.
+// 추가로 동일한 한국어 표현: 사이트가 한국어이고 해당 목록에는 한국어가 없기 때문.
+var CJK_MINOR = /幼女|萝莉|蘿莉|正太|小学生|小學生|中学生|中學生|儿童|兒童|ロリ|ショタ|女子高生|男子高生|幼稚園|園児|保育園/;
+var HANGUL_MINOR = /로리콘|로리타|로리|쇼타콘|쇼타|초등학생|중학생|여중생|남중생|여고생|남고생|미성년|초딩|유아|어린이/;
+var WORD_MINOR = /\b(lolis?|lolicon|lolita|shotas?|shotacon|underage|toddlers?|infants?|pre-?teens?|jailbait|school\s*girls?|school\s*boys?|schoolchild(?:ren)?|young\s+girls?|young\s+boys?|young\s+child(?:ren)?|little\s+girls?|little\s+boys?|elementary\s+schools?|middle\s+schools?|grade\s+schools?|primary\s+schools?|kids?|kiddy|children|child)\b/i;
+
+// 사이트가 categoryNew에 공개하는 카테고리. «전체»는 코드가 아님.
+var CATEGORIES = [
+    ["", "전체"],
+    ["ind", "개인방송"],
+    ["music", "음악"],
+    ["game", "게임"],
+    ["sports", "스포츠"],
+    ["etc", "기타"],
+    ["talk", "토크"],
+    ["eat", "먹방"],
+    ["edu", "교육"],
+    ["shop", "쇼핑"],
+    ["adt", "성인"],
+];
+
+// 사이트 LIVE 페이지의 정렬 옵션과 동일한 파라미터.
+// user = 시청순, hot = 인기순, new = 최신순,
+// liveplus = LIVE+(onlyRealTimeYN), newbj = NEW BJ.
+var SORTS = [
+    ["user", "시청자 많은순"],
+    ["hot", "사이트 추천순"],
+    ["new", "최신순"],
+    ["liveplus", "LIVE+ (지연 없음)"],
+    ["newbj", "NEW BJ"],
+];
+
+function hasMinorMark(text) {
+    var raw = String(text || "");
+    if (!raw) return false;
+    if (CJK_MINOR.test(raw) || HANGUL_MINOR.test(raw)) return true;
+    var s = raw.toLowerCase().replace(/[_\-./]+/g, " ").replace(/\s+/g, " ").trim();
+    s = s.replace(/\bchild\s+bearing\b/g, " ");
+    return WORD_MINOR.test(s);
+}
+
+function categoryName(code) {
+    var key = String(code || "");
+    if (key === "all") return "전체";
+    for (var i = 0; i < CATEGORIES.length; i++) {
+        if (CATEGORIES[i][0] === key) return CATEGORIES[i][1];
+    }
+    return key || "기타";
+}
+
+function sortParams(sort) {
+    if (sort === "liveplus") return { orderBy: "hot", onlyNewBj: "N", onlyRealTimeYN: "Y" };
+    if (sort === "newbj") return { orderBy: "user", onlyNewBj: "Y", onlyRealTimeYN: "N" };
+    if (sort === "hot") return { orderBy: "hot", onlyNewBj: "N", onlyRealTimeYN: "N" };
+    if (sort === "new") return { orderBy: "new", onlyNewBj: "N", onlyRealTimeYN: "N" };
+    return { orderBy: "user", onlyNewBj: "N", onlyRealTimeYN: "N" };
+}
+
+function formBody(fields) {
+    var parts = [];
+    var keys = Object.keys(fields || {});
+    for (var i = 0; i < keys.length; i++) {
+        var value = fields[keys[i]];
+        if (value === undefined || value === null) continue;
+        parts.push(encodeURIComponent(keys[i]) + "=" + encodeURIComponent(String(value)));
+    }
+    return parts.join("&");
+}
+
+function userFrom(text) {
+    var s = String(text || "").trim();
+    var m = s.match(/pandalive\.co\.kr\/(?:[a-z]{2}\/)?(?:live\/)?(?:play|channel)(?:\/u)?\/([A-Za-z0-9_]+)/i);
+    if (m) return m[1];
+    m = s.match(/^(?:\/)?(?:live\/)?(?:play|channel)(?:\/u)?\/([A-Za-z0-9_]+)\/?$/i);
+    if (m) return m[1];
+    return "";
+}
+
+// 19+, 비밀번호, 팬 전용, 유료. «성인» 카테고리 자체만으로는 제한하지 않음:
+// 사이트가 무료이며 성인 방송이 아닌 항목에도 해당 카테고리를 붙이기 때문.
+function lockedReason(item) {
+    if (!item) return "";
+    if (item.isAdult === true) return "19+";
+    if (item.isPw === true) return "비밀번호";
+    var type = String(item.type || "");
+    if (type && type !== "free") return type === "fan" ? "팬 전용" : "유료";
+    return "";
+}
+
+function lockedMessage(reason, nick) {
+    var who = nick ? ("«" + nick + "»") : "이 방송";
+    if (reason === "19+") return who + "은(는) 19+ 방송입니다. PandaTV는 계정과 한국 본인인증이 있어야 열립니다. 잠금 해제를 지원하지 않습니다.";
+    if (reason === "비밀번호") return who + "은(는) 비밀번호로 보호되어 있습니다. 열지 않습니다.";
+    if (reason === "팬 전용") return who + "은(는) 이 BJ의 팬 전용 방송입니다. 잠금 해제를 지원하지 않습니다.";
+    if (reason === "login") return who + "은(는) 로그인이 필요합니다. 사이트가 해외 로그인을 차단하며, 저장된 로그인으로는 19+, 팬 전용, 유료 방송을 열 수 없습니다. 우회하지 않습니다.";
+    return who + "은(는) 유료 방송입니다. 잠금 해제를 지원하지 않습니다.";
+}
+
+function gateOf(data) {
+    var media = (data && data.media) || {};
+    var fromMedia = lockedReason(media);
+    if (fromMedia) return fromMedia;
+    var code = data && data.errorData && data.errorData.code;
+    if (code === "needAdult") return "19+";
+    if (code === "needPw" || code === "wrongPw") return "비밀번호";
+    if (code === "needCoinPurchase" || code === "needUnlimitItem") return "유료";
+    if (code === "needLogin") return "login";
+    return "";
+}
+
+function isOffline(data) {
+    if (!data) return false;
+    var code = data.errorData && data.errorData.code;
+    if (code === "castEnd") return true;
+    if (/종료된 방송/.test(String(data.message || ""))) return true;
+    if (data.media && data.media.isLive === false) return true;
+    return false;
+}
+
+function isBlocked(data) {
+    return !!(data && data.errorData && data.errorData.code === "block");
+}
+
+function playlistUrl(data) {
+    var list = (data && data.PlayList) || {};
+    var found = [];
+    var keys = ["hls", "hls2", "hls3"];
+    for (var i = 0; i < keys.length; i++) {
+        var arr = list[keys[i]];
+        if (arr && arr.length && arr[0] && arr[0].url) found.push(String(arr[0].url));
+    }
+    for (var j = 0; j < found.length; j++) {
+        if (/^https:\/\//i.test(found[j])) return found[j];
+    }
+    return found.length ? found[0] : "";
+}
+
+function absMedia(base, rel) {
+    var ref = String(rel || "").trim();
+    if (!ref) return "";
+    if (/^https?:\/\//i.test(ref)) return ref;
+    if (ref.indexOf("//") === 0) return "https:" + ref;
+    var origin = (String(base || "").match(/^https?:\/\/[^\/?#]+/i) || [""])[0];
+    if (ref.charAt(0) === "/") return origin + ref;
+    var dir = String(base || "").split("?")[0];
+    var cut = dir.lastIndexOf("/");
+    return dir.substring(0, cut + 1) + ref;
+}
+
+// HLS 마스터의 화질 목록(최고 화질부터). «자동» 항목 없음:
+// 마스터는 스트림 주소를 파악하기 위해서만 읽음.
+function playlistVariants(master, src) {
+    var text = String(master || "");
+    var audios = {};
+    var am = /#EXT-X-MEDIA:([^\n]*TYPE=AUDIO[^\n]*)/g;
+    var a;
+    while ((a = am.exec(text)) !== null) {
+        var group = (a[1].match(/GROUP-ID="([^"]+)"/) || ["", ""])[1];
+        var uri = (a[1].match(/URI="([^"]+)"/) || ["", ""])[1];
+        if (group && uri && !audios[group]) audios[group] = absMedia(src, uri);
+    }
+    var lines = text.split(/\r?\n/);
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+        var info = lines[i];
+        var next = (lines[i + 1] || "").trim();
+        if (!next || next.charAt(0) === "#") continue;
+        var res = info.match(/RESOLUTION=\d+x(\d+)/);
+        var groupId = (info.match(/AUDIO="([^"]+)"/) || ["", ""])[1];
+        out.push({
+            height: res ? parseInt(res[1], 10) : 0,
+            fps: parseFloat((info.match(/FRAME-RATE=([\d.]+)/) || ["", "0"])[1]) || 0,
+            bandwidth: parseInt((info.match(/BANDWIDTH=(\d+)/) || ["", "0"])[1], 10) || 0,
+            url: absMedia(src, next),
+            audio: audios[groupId] || "",
+        });
+    }
+    out.sort(function (x, y) {
+        return y.height - x.height || y.fps - x.fps || y.bandwidth - x.bandwidth;
+    });
+    return out;
+}
+
+function qualityLabel(item) {
+    if (!item || !item.height) return "최대";
+    return item.height + "p" + (item.fps >= 50 ? "60" : "");
+}
+
+function minorItem(item) {
+    if (!item) return false;
+    return hasMinorMark(item.title) || hasMinorMark(item.userNick) || hasMinorMark(item.userId) || hasMinorMark(categoryName(item.category));
+}
+
+function cardOf(item) {
+    var nick = String(item.userNick || item.userId || "").trim();
+    var title = String(item.title || "").trim() || nick || "방송";
+    var viewers = item.user == null ? "0" : String(item.user);
+    var bits = [title, nick, viewers + "명 시청 중", categoryName(item.category)];
+    if (item.liveType === "rec" || item.onAirType === "rec") bits.push("녹화방송");
+    var reason = lockedReason(item);
+    if (reason) bits.push("열 수 없음 (" + reason + ")");
+    return {
+        name: bits.filter(function (x) { return x; }).join(" · "),
+        imageUrl: item.ivsThumbnail || item.thumbUrl || item.userImg || "",
+        link: "/play/" + item.userId,
+    };
+}
+
+class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this.client = new Client();
+    }
+
+    get supportsLatest() {
+        return true;
+    }
+
+    // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
+    getHeaders(url) {
+        return { "User-Agent": UA };
+    }
+
+    onTv() {
+        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+    }
+
+    apiHeaders(referer) {
+        return {
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Origin": SITE,
+            "Referer": referer || (SITE + "/"),
+            "User-Agent": UA,
+        };
+    }
+
+    playHeaders(userId) {
+        return {
+            "Accept": "*/*",
+            "Origin": SITE,
+            "Referer": SITE + "/play/" + userId + "/",
+            "User-Agent": UA,
+        };
+    }
+
+    async apiPost(path, fields, referer) {
+        var res;
+        try {
+            res = await this.client.post(API + path, this.apiHeaders(referer), formBody(fields));
+        } catch (e) {
+            throw new Error("PandaTV가 응답하지 않습니다(연결 문제). 네트워크를 확인하고 다시 시도를 눌러주세요.");
+        }
+        var text = String((res && res.body) || "");
+        var status = res && res.statusCode ? res.statusCode : 0;
+        if (status === 444) throw new Error("PandaTV가 연결을 닫았습니다. 다시 시도를 눌러주세요.");
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) { data = null; }
+        if (!data || typeof data !== "object") {
+            if (status >= 400) throw new Error("PandaTV가 오류 " + status + "(으)로 응답했습니다. 다시 시도를 눌러주세요.");
+            throw new Error("PandaTV가 데이터 대신 웹페이지를 반환했습니다. 다시 시도를 눌러주세요.");
+        }
+        if (status === 429 || /너무 많은 요청/.test(String(data.message || ""))) {
+            throw new Error("PandaTV에 요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도를 눌러주세요.");
+        }
+        return data;
+    }
+
+    async getText(url, headers) {
+        try {
+            var res = await this.client.get(url, headers || { "Accept": "*/*" });
+            return { status: res && res.statusCode ? res.statusCode : 0, body: String((res && res.body) || "") };
+        } catch (e) {
+            return { status: 0, body: "" };
+        }
+    }
+
+    pick(filters, name, fallback) {
+        var value = fallback;
+        (filters || []).forEach(function (f) {
+            if (!f || f.type_name !== "SelectFilter" || f.name !== name) return;
+            var opt = (f.values || [])[f.state || 0];
+            if (opt) value = opt.value;
+        });
+        return value;
+    }
+
+    // 전체 목록은 약 200개 안팎이므로 한 번에 가져온 뒤 페이지로 나눈다.
+    // 그래야 카테고리, 미성년 관련 항목, 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
+    // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
+    async fetchLives(sort) {
+        var key = sort || "user";
+        var now = Date.now();
+        if (this._cache && this._cache.key === key && now - this._cache.at < 20000) return this._cache.list;
+        var params = sortParams(key);
+        var out = [];
+        var seen = {};
+        var offset = 0;
+        var total = 1;
+        while (offset < total && offset < 2000) {
+            var data = await this.apiPost("/v1/live", {
+                orderBy: params.orderBy,
+                onlyNewBj: params.onlyNewBj,
+                onlyRealTimeYN: params.onlyRealTimeYN,
+                limit: "100",
+                offset: String(offset),
+            }, SITE + "/live");
+            if (data.result === false) {
+                throw new Error(data.message ? String(data.message) : "PandaTV에서 목록을 가져오지 못했습니다. 다시 시도를 눌러주세요.");
+            }
+            var list = data.list || [];
+            var page = data.page || {};
+            if (page.total != null) total = page.total;
+            if (!list.length) break;
+            for (var i = 0; i < list.length; i++) {
+                var id = list[i] && list[i].userId;
+                if (!id || seen[id]) continue;
+                seen[id] = true;
+                out.push(list[i]);
+            }
+            offset += list.length;
+            if (list.length < 100) break;
+        }
+        // 사이트는 유료 «listUp» 방송을 시청자 수가 적어도 맨 위에 고정한다.
+        // 인기순과 최신순은 실제 순서를 따르며, 해당 항목은 사라지지 않고 맨 뒤로 보낸다.
+        var organic = [];
+        var pin = [];
+        for (var j = 0; j < out.length; j++) {
+            if (out[j].listUp) pin.push(out[j]);
+            else organic.push(out[j]);
+        }
+        out = organic.concat(pin);
+        this._cache = { key: key, at: now, list: out };
+        if (!this._byId) this._byId = {};
+        if (!this._byIdAt) this._byIdAt = {};
+        for (var k = 0; k < out.length; k++) {
+            this._byId[out[k].userId] = out[k];
+            this._byIdAt[out[k].userId] = now;
+        }
+        return out;
+    }
+
+    cached(userId) {
+        var it = this._byId && this._byId[userId];
+        if (!it) return null;
+        if (Date.now() - (this._byIdAt[userId] || 0) > 120000) return null;
+        return it;
+    }
+
+    async bj(userId) {
+        var data = await this.apiPost("/v1/member/bj", { userId: userId }, SITE + "/play/" + userId);
+        if (!data || data.result === false || !data.bjInfo || !data.bjInfo.idx) return null;
+        return data.bjInfo;
+    }
+
+    // idx는 사이트 플레이어가 /v1/live/play로 보내는 값이다. 해당 ID가 없다는
+    // 응답이 오면 주소에 있는 아이디로 다시 시도한다.
+    // 차단/제한 응답(19+, 비밀번호, 팬 전용, IP 차단)인 경우에는 재시도하지 않는다.
+    async play(userId, idx) {
+        var data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(idx || userId) }, SITE + "/play/" + userId);
+        var code = data && data.errorData && data.errorData.code;
+        var missing = data && data.result === false && !code && /유저 정보/.test(String(data.message || ""));
+        if (missing && idx && String(idx) !== String(userId)) {
+            data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(userId) }, SITE + "/play/" + userId);
+        }
+        return data || {};
+    }
+
+    page(items, page) {
+        var n = page > 0 ? page : 1;
+        var start = (n - 1) * PER_PAGE;
+        var slice = items.slice(start, start + PER_PAGE);
+        return {
+            list: slice.map(cardOf),
+            hasNextPage: start + PER_PAGE < items.length,
+        };
+    }
+
+    openable(items, category) {
+        return items.filter(function (it) {
+            if (!it || !it.userId || minorItem(it) || lockedReason(it)) return false;
+            if (category && it.category !== category) return false;
+            return true;
+        });
+    }
+
+    async getPopular(page) {
+        return this.page(this.openable(await this.fetchLives("user"), ""), page);
+    }
+
+    async getLatestUpdates(page) {
+        return this.page(this.openable(await this.fetchLives("new"), ""), page);
+    }
+
+    async channelResult(userId) {
+        if (hasMinorMark(userId)) {
+            throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
+        }
+        var info = await this.bj(userId);
+        if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
+        var nick = String(info.nick || userId).trim();
+        if (hasMinorMark(nick)) {
+            throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
+        }
+        var known = this.cached(userId);
+        if (known) return { list: [cardOf(known)], hasNextPage: false };
+        return {
+            list: [{
+                name: nick + " · 채널",
+                imageUrl: info.thumbUrl || "",
+                link: "/play/" + userId,
+            }],
+            hasNextPage: false,
+        };
+    }
+
+    async search(query, page, filters) {
+        var text = String(query || "").trim();
+        if (hasMinorMark(text)) {
+            throw new Error("검색이 거부되었습니다: 검색어가 미성년자 또는 아동 외형을 나타냅니다.");
+        }
+        var fromLink = userFrom(text);
+        if (fromLink) return this.channelResult(fromLink);
+        var sort = this.pick(filters, "정렬", "user");
+        var category = this.pick(filters, "카테고리", "");
+        var lives = await this.fetchLives(sort);
+        if (text) {
+            var qExact = text.toLowerCase();
+            var exact = lives.filter(function (it) {
+                var nick = String(it.userNick || "").trim();
+                var id = String(it.userId || "").trim();
+                return nick === text || nick.toLowerCase() === qExact || id.toLowerCase() === qExact;
+            });
+            if (exact.length) {
+                if (exact.every(minorItem)) {
+                    throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
+                }
+                return this.page(exact.filter(function (it) { return !minorItem(it); }), page);
+            }
+        }
+        var list = this.openable(lives, category);
+        if (text) {
+            var q = text.toLowerCase();
+            list = list.filter(function (it) {
+                var title = String(it.title || "").toLowerCase();
+                var nick = String(it.userNick || "").toLowerCase();
+                var id = String(it.userId || "").toLowerCase();
+                return title.indexOf(q) >= 0 || nick.indexOf(q) >= 0 || id.indexOf(q) >= 0;
+            });
+        }
+        if (!list.length && category === "adt") {
+            var adultLocked = lives.some(function (it) { return it.category === "adt" && lockedReason(it); });
+            if (adultLocked) {
+                throw new Error("성인 카테고리의 19+ 방송은 열 수 없습니다: 계정과 한국 본인인증이 필요합니다. 잠금 해제를 지원하지 않습니다.");
+            }
+        }
+        if (!list.length && text && /^[A-Za-z0-9_]{2,32}$/.test(text)) {
+            var info = await this.bj(text);
+            if (info) return this.channelResult(text);
+        }
+        return this.page(list, page);
+    }
+
+    async loadRoom(userId) {
+        if (!userId) throw new Error("인식할 수 없는 PandaTV 링크입니다.");
+        if (hasMinorMark(userId)) {
+            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
+        }
+        var info = await this.bj(userId);
+        if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
+        var nick = String(info.nick || userId).trim();
+        if (hasMinorMark(nick)) {
+            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
+        }
+        var known = this.cached(userId);
+        var play = null;
+        if (known && lockedReason(known)) {
+            play = { media: known, result: false };
+        } else {
+            play = await this.play(userId, info.idx);
+        }
+        var media = (play && play.media) || known || {};
+        var title = String(media.title || info.channelTitle || nick).trim();
+        if (minorItem({ title: title, userNick: nick, userId: userId, category: media.category })) {
+            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
+        }
+        return { userId: userId, info: info, play: play, media: media, nick: nick, title: title, known: known };
+    }
+
+    async getDetail(url) {
+        var userId = userFrom(url) || String(url || "").replace(/^\/+|\/+$/g, "");
+        var room = await this.loadRoom(userId);
+        var media = room.media || {};
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(media) || lockedReason(room.known);
+        var blocked = isBlocked(play);
+        var offline = !blocked && !reason && isOffline(play);
+        if (!offline && !reason && !blocked && play.result === true && media.isLive !== true && !playlistUrl(play)) offline = true;
+        var recording = media.liveType === "rec" || media.onAirType === "rec" || (room.known && (room.known.liveType === "rec" || room.known.onAirType === "rec"));
+        var listedLive = !!(room.known && room.known.isLive === true);
+        var live = !reason && !offline && (media.isLive === true || listedLive || (!!playlistUrl(play) && play.result !== false));
+        var lines = [];
+        if (reason) lines.push(lockedMessage(reason, room.nick));
+        else if (offline) lines.push(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        else if (blocked && listedLive) lines.push("목록에는 있지만 PandaTV가 이 네트워크를 차단해 영상을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        else if (blocked) lines.push("PandaTV가 이 네트워크를 차단해 방송 상태를 가져오지 못했습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        else if (recording) lines.push("실시간 생방송이 아닌 녹화방송 송출 중입니다.");
+        else lines.push("현재 방송 중");
+        if (room.title && room.title !== room.nick) lines.push(room.title);
+        if (media.user != null) lines.push(media.user + "명 시청 중");
+        lines.push(categoryName(media.category));
+        lines.push(room.nick + " (" + userId + ")");
+        if (room.info.channelDesc) lines.push(String(room.info.channelDesc).trim());
+        var genre = [];
+        function addGenre(name) {
+            var n = String(name || "").trim();
+            if (!n || hasMinorMark(n)) return;
+            for (var i = 0; i < genre.length; i++) {
+                if (genre[i].toLowerCase() === n.toLowerCase()) return;
+            }
+            genre.push(n);
+        }
+        addGenre(room.nick);
+        addGenre(categoryName(media.category));
+        if (media.newBjYN === "Y") addGenre("NEW BJ");
+        if (media.latencyMode === "RT") addGenre("LIVE+");
+        var chapterName = "방송";
+        if (reason) chapterName = "방송 (열 수 없음)";
+        else if (offline) chapterName = "방송 (오프라인)";
+        else if (!blocked && recording) chapterName = "녹화방송";
+        var image = media.ivsThumbnail || media.thumbUrl || room.info.thumbUrl || "";
+        var chapter = { name: chapterName, url: "/play/" + userId };
+        if (image) chapter.thumbnailUrl = image;
+        return {
+            name: room.title || room.nick,
+            imageUrl: image,
+            link: "/play/" + userId,
+            description: lines.join("\n\n"),
+            genre: genre,
+            author: room.nick,
+            status: live && !reason ? 0 : 5,
+            chapters: [chapter],
+        };
+    }
+
+    async readVariants(url, headers) {
+        var headed = await this.getText(url, headers);
+        if (headed.body.indexOf("#EXTM3U") !== -1) return { body: headed.body, headers: headers };
+        // CDN이 Referer나 User-Agent를 거부하면 헤더 없이 다시 시도함: TV에서는
+        // 어차피 해당 헤더가 전송되지 않기 때문.
+        var bare = await this.getText(url, { "Accept": "*/*" });
+        if (bare.body.indexOf("#EXTM3U") !== -1) return { body: bare.body, headers: { "Accept": "*/*" } };
+        var status = headed.status || bare.status;
+        throw new Error(status ? ("방송 재생목록이 응답하지 않습니다 (" + status + ").") : "방송 재생목록이 응답하지 않습니다. 다시 시도를 눌러주세요.");
+    }
+
+    async streamsFor(room) {
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason) throw new Error(lockedMessage(reason, room.nick));
+        if (isBlocked(play)) {
+            throw new Error("PandaTV가 이 네트워크를 차단해 방송을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        }
+        if (isOffline(play) || play.media && play.media.isLive === false) {
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var src = playlistUrl(play);
+        if (!src) {
+            if (play.result === false) {
+                var msg = String(play.message || "").trim();
+                throw new Error(msg ? ("PandaTV가 이 방송을 열지 못합니다 (" + msg + ").") : (room.nick + " 님은 현재 방송 중이 아닙니다."));
+            }
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var headers = this.playHeaders(room.userId);
+        var read = await this.readVariants(src, headers);
+        var variants = playlistVariants(read.body, src);
+        var usedHeaders = read.headers;
+        if (!variants.length) {
+            if (read.body.indexOf("#EXTINF") === -1) throw new Error("PandaTV가 동영상 재생목록을 반환하지 않았습니다.");
+            // 읽은 파일은 단 한 번 재생에만 유효할 수 있으므로 플레이어용 새 주소를 다시 요청함.
+            var again = await this.play(room.userId, room.info.idx);
+            var reason2 = gateOf(again);
+            if (reason2) throw new Error(lockedMessage(reason2, room.nick));
+            if (isOffline(again)) throw new Error(room.nick + " 님이 방금 방송을 종료했습니다.");
+            var fresh = playlistUrl(again);
+            if (!fresh) throw new Error(room.nick + " 님이 방금 방송을 종료했습니다.");
+            var height = (again.media && again.media.sizeHeight) || (room.media && room.media.sizeHeight) || 0;
+            return [{
+                url: fresh,
+                originalUrl: fresh,
+                quality: height ? (height + "p") : "최대",
+                headers: usedHeaders,
+            }];
+        }
+        var videos = [];
+        var seen = {};
+        for (var i = 0; i < variants.length; i++) {
+            if (!variants[i].url || seen[variants[i].url]) continue;
+            seen[variants[i].url] = true;
+            var item = {
+                url: variants[i].url,
+                originalUrl: variants[i].url,
+                quality: qualityLabel(variants[i]),
+                headers: usedHeaders,
+            };
+            if (variants[i].audio) item.audios = [{ file: variants[i].audio, label: "오디오" }];
+            videos.push(item);
+        }
+        if (!videos.length) throw new Error("PandaTV가 동영상 재생목록을 반환하지 않았습니다.");
+        return videos;
+    }
+
+    // TV에서는 브라우저가 Referer와 Origin을 보낼 수 없어 재생목록 CDN이 403을 반환하므로
+    // 확장이 직접 내려받지 않는다. 해당 헤더를 포함한 마스터 URL을 Samsung 플레이어가 연다.
+    // 휴대폰에서는 각 화질 변형을 직접 읽는다.
+    tvVideo(room) {
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason) throw new Error(lockedMessage(reason, room.nick));
+        if (isBlocked(play)) {
+            throw new Error("PandaTV가 이 네트워크를 차단해 방송을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        }
+        if (isOffline(play) || (play.media && play.media.isLive === false)) {
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var src = playlistUrl(play);
+        if (!src) {
+            if (play.result === false) {
+                var msg = String(play.message || "").trim();
+                throw new Error(msg ? ("PandaTV가 이 방송을 열지 못합니다 (" + msg + ").") : (room.nick + " 님은 현재 방송 중이 아닙니다."));
+            }
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var height = (play.media && play.media.sizeHeight) || (room.media && room.media.sizeHeight) || 0;
+        return {
+            url: src,
+            originalUrl: src,
+            quality: height ? (height + "p") : "최대",
+            headers: this.playHeaders(room.userId),
+        };
+    }
+
+    async getVideoList(url) {
+        var userId = userFrom(url) || String(url || "").replace(/^\/+|\/+$/g, "");
+        var room = await this.loadRoom(userId);
+        // TV에서는 마스터 항목 하나만 반환해 기본 플레이어가 재생목록, 변형, 세그먼트 요청에
+        // Referer와 Origin을 실어 가장 높은 화질로 시작하게 한다.
+        // 휴대폰에서는 가장 높은 화질이 첫 번째로 오며 다른 화질도 선택할 수 있다. 자동 없음.
+        if (this.onTv()) return [this.tvVideo(room)];
+        return this.streamsFor(room);
+    }
+
+    getFilterList() {
+        function opt(pairs) {
+            var out = [];
+            for (var i = 0; i < pairs.length; i++) {
+                out.push({ type_name: "SelectOption", name: pairs[i][1], value: pairs[i][0] });
+            }
+            return out;
+        }
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "인기/시청자 많은순은 시청자가 많은 방송 기준입니다. 최신순은 가장 최근에 시작한 방송입니다. 사이트 추천순, LIVE+, NEW BJ는 사이트의 정렬 필터이며, 카테고리는 사이트가 공개하는 분류입니다. BJ 이름이 첫 번째 태그로 표시되며, 누르거나 검색하거나 /play/… 링크를 붙여넣으면 채널로 이동합니다. 19+, 팬 전용, 유료, 비밀번호 방송은 재생되지 않습니다. 미성년자를 나타내는 제목은 표시되지 않습니다.",
+            },
+            { type_name: "SelectFilter", name: "정렬", state: 0, values: opt(SORTS) },
+            { type_name: "SelectFilter", name: "카테고리", state: 0, values: opt(CATEGORIES) },
+        ];
+    }
+
+    getSourcePreferences() {
+        return [];
+    }
+}
