@@ -17,7 +17,7 @@
     "version": "1.0.0",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"WEBTOON\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/hitomi.js",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/marumaru.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://marumaru112.com"
   },
   {
@@ -38,7 +38,7 @@
     "version": "1.0.0",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"MANHWA\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/hitomi.js",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/marumaru.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://marumaru112.com"
   },
   {
@@ -59,7 +59,7 @@
     "version": "1.0.0",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"NOVEL\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/hitomi.js",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/marumaru.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://marumaru112.com"
   },  
   {
