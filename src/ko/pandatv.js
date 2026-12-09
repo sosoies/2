@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.6",
+        "version": "1.0.5",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -114,11 +114,11 @@ function mergeCookies() {
     return order.map(function (k) { return map[k]; }).join("; ");
 }
 
-// 비밀번호, 팬 전용, 유료. «성인» 카테고리나 isAdult 표시만으로는 막지 않음:
-// 19+ 방송은 계정에 권한이 있으면 사이트가 열어 주고, 권한이 없으면 재생 요청에서
-// needAdult로 응답하므로(gateOf) 서버의 판단에 따른다.
+// 19+, 비밀번호, 팬 전용, 유료. «성인» 카테고리 자체만으로는 제한하지 않음:
+// 사이트가 무료이며 성인 방송이 아닌 항목에도 해당 카테고리를 붙이기 때문.
 function lockedReason(item) {
     if (!item) return "";
+    if (item.isAdult === true) return "19+";
     if (item.isPw === true) return "비밀번호";
     var type = String(item.type || "");
     if (type && type !== "free") return type === "fan" ? "팬 전용" : "유료";
@@ -231,7 +231,6 @@ function cardOf(item) {
     var viewers = item.user == null ? "0" : String(item.user);
     var bits = [title, nick, viewers + "명 시청 중", categoryName(item.category)];
     if (item.liveType === "rec" || item.onAirType === "rec") bits.push("녹화방송");
-    if (item.isAdult === true) bits.push("19+");
     var reason = lockedReason(item);
     if (reason) bits.push("열 수 없음 (" + reason + ")");
     return {
