@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://chzzk.naver.com",
     "apiUrl": "https://api.chzzk.naver.com",
     "iconUrl": "https://raw.githubusercontent.com/<you>/<repo>/main/icon/chzzk.png",
-    "version": "1.0.0",
+    "version": "1.1.3",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -17,6 +17,7 @@ const VOD_API = "https://apis.naver.com/neonplayer/vodplay/v2/playback";
 const PAGE_SIZE = 20;
 const VOD_PAGE_SIZE = 24;
 const MAX_VOD_PAGES = 10;
+const SCAN_PAGES = 5;
 
 const utf8Fix = body => {
     if (!/[\x80-\xff]/.test(body) || /[^\x00-\xff]/.test(body)) return body;
@@ -57,7 +58,7 @@ function coverUrl(value) {
 }
 
 class DefaultExtension extends MProvider {
-    get supportsLatest() { return false; }
+    get supportsLatest() { return true; }
 
     get client() { return this._client || (this._client = new Client()); }
 
@@ -103,6 +104,16 @@ class DefaultExtension extends MProvider {
                 }
             },
             {
+                key: "vod_sort",
+                listPreference: {
+                    title: "채널 영상 정렬",
+                    summary: "%s",
+                    valueIndex: 0,
+                    entries: ["최신순", "인기순"],
+                    entryValues: ["LATEST", "POPULAR"]
+                }
+            },
+            {
                 key: "nid_aut",
                 editTextPreference: {
                     title: "NID_AUT 쿠키 (선택)",
@@ -145,60 +156,137 @@ class DefaultExtension extends MProvider {
 
     // ---- browse -----------------------------------------------------------
 
-    async getPopular(page) {
+    filterValue(filters, key, fallback) {
+        const f = (filters || []).find(x => x && x.type === key);
+        const v = f && f.values && f.values[f.state] ? f.values[f.state].value : undefined;
+        return v === undefined || v === null || v === "" ? fallback : v;
+    }
+
+    get vodSort() {
+        const v = this.pref("vod_sort");
+        return v === "POPULAR" || v === "1" ? "POPULAR" : "LATEST";
+    }
+
+    getPopular(page) { return this.liveList("POPULAR", page); }
+
+    getLatestUpdates(page) { return this.liveList("LATEST", page); }
+
+    // Tries the requested sort first; an API that rejects it falls back to the popular list.
+    async fetchLives(sort, cursor) {
+        try {
+            return await this.api(`/service/v1/lives?size=${PAGE_SIZE}&sortType=${sort}${cursor}`);
+        } catch (e) {
+            if (sort === "POPULAR") throw e;
+            return this.api(`/service/v1/lives?size=${PAGE_SIZE}&sortType=POPULAR${cursor}`);
+        }
+    }
+
+    async liveList(sort, page) {
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
+        if (!/^[A-Z_]+$/.test(sort)) throw new Error("Bad sort.");
         const store = new SharedPreferences();
-        let query = `/service/v1/lives?size=${PAGE_SIZE}&sortType=POPULAR`;
+        let cursor = "";
         if (page > 1) {
             // The lives list pages by cursor, so each page stores the cursor for the next one.
-            const cursor = store.getString("lives_cursor_" + page, "");
+            cursor = store.getString(`lives_cursor_${sort}_${page}`, "");
             if (!cursor) return { list: [], hasNextPage: false };
-            query += cursor;
         }
-        const content = await this.api(query);
+        const content = await this.fetchLives(sort, cursor);
         const rows = (content && content.data) || [];
         const list = [], seen = new Set();
         for (const row of rows) {
-            const channel = row.channel;
-            if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) continue;
-            if (row.adult && !this.showAdult) continue;
-            const link = this.channelLink(channel.channelId);
-            if (seen.has(link)) continue;
-            seen.add(link);
-            list.push({
-                name: String(channel.channelName || "").trim() || channel.channelId,
-                link,
-                imageUrl: coverUrl(row.liveImageUrl) || coverUrl(channel.channelImageUrl)
-            });
+            const card = this.liveCard(row);
+            if (!card || seen.has(card.link)) continue;
+            seen.add(card.link);
+            list.push(card);
         }
-        const next = content && content.page && content.page.next;
-        const hasNextPage = rows.length > 0 && !!next && next.liveId !== undefined;
-        if (hasNextPage)
-            store.setString("lives_cursor_" + (page + 1), `&concurrentUserCount=${encodeURIComponent(next.concurrentUserCount)}&liveId=${encodeURIComponent(next.liveId)}`);
-        return { list, hasNextPage: hasNextPage && list.length > 0 };
+        const nextCursor = rows.length > 0 ? this.cursorQuery(content && content.page && content.page.next) : "";
+        if (nextCursor) store.setString(`lives_cursor_${sort}_${page + 1}`, nextCursor);
+        return { list, hasNextPage: !!nextCursor && list.length > 0 };
+    }
+
+    cursorQuery(next) {
+        if (!next || typeof next !== "object") return "";
+        return Object.keys(next)
+            .filter(k => /^[A-Za-z]+$/.test(k) && next[k] !== null && next[k] !== undefined)
+            .map(k => `&${k}=${encodeURIComponent(next[k])}`)
+            .join("");
+    }
+
+    // Last resort when the search endpoints find nothing: look for the nickname among the most-watched live streams.
+    async scanLives(q) {
+        const needle = q.toLowerCase(), found = [];
+        let cursor = "";
+        for (let i = 0; i < SCAN_PAGES; i++) {
+            let content;
+            try { content = await this.fetchLives("POPULAR", cursor); } catch { break; }
+            const rows = (content && content.data) || [];
+            for (const row of rows) {
+                const card = this.liveCard(row);
+                if (card && card.name.toLowerCase().includes(needle)) found.push(card);
+            }
+            cursor = rows.length ? this.cursorQuery(content && content.page && content.page.next) : "";
+            if (!cursor) break;
+        }
+        return found;
+    }
+
+    liveCard(row, live = row) {
+        const channel = row && row.channel;
+        if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) return null;
+        if (live && live.adult && !this.showAdult) return null;
+        return {
+            name: String(channel.channelName || "").trim() || channel.channelId,
+            link: this.channelLink(channel.channelId),
+            imageUrl: coverUrl(live && live.liveImageUrl) || coverUrl(channel.channelImageUrl)
+        };
+    }
+
+    getFilterList() {
+        return [
+            { type_name: "HeaderFilter", name: "검색어 없이 정렬을 고르면 생방송 목록이 정렬됩니다. 검색어를 넣으면 스트리머 닉네임(오프라인 포함)과 방송 제목을 함께 검색합니다." },
+            {
+                type_name: "SelectFilter", type: "live_sort", name: "생방송 정렬", state: 0,
+                values: [["POPULAR", "인기순"], ["LATEST", "최신순"]]
+                    .map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+            }
+        ];
+    }
+
+    channelCard(row) {
+        const channel = (row && row.channel) || row; // tolerate rows that are the channel itself
+        if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) return null;
+        return {
+            name: String(channel.channelName || "").trim() || channel.channelId,
+            link: this.channelLink(channel.channelId),
+            imageUrl: coverUrl(channel.channelImageUrl)
+        };
     }
 
     async search(query, page, filters) {
         const q = String(query || "").trim();
-        if (!q) return this.getPopular(page);
+        if (!q) return this.liveList(this.filterValue(filters, "live_sort", "POPULAR"), page); // no keyword: browse live streams
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
+
         const offset = (page - 1) * PAGE_SIZE;
-        const content = await this.api(`/service/v1/search/channels?keyword=${encodeURIComponent(q)}&offset=${offset}&size=${PAGE_SIZE}`);
-        const rows = (content && content.data) || [];
+        const keyword = encodeURIComponent(q);
+        const failed = e => ({ failed: e });
+        // Nicknames come from the channel search; broadcast titles from the live search (first page only).
+        const [channels, lives] = await Promise.all([
+            this.api(`/service/v1/search/channels?keyword=${keyword}&offset=${offset}&size=${PAGE_SIZE}`).catch(failed),
+            page === 1 ? this.api(`/service/v1/search/lives?keyword=${keyword}&offset=0&size=${PAGE_SIZE}`).catch(failed) : Promise.resolve(null)
+        ]);
+        if (channels.failed && (!lives || lives.failed)) throw channels.failed;
+
+        const channelRows = channels.failed ? [] : ((channels && channels.data) || []);
+        const liveRows = !lives || lives.failed ? [] : ((lives && lives.data) || []);
         const list = [], seen = new Set();
-        for (const row of rows) {
-            const channel = row.channel;
-            if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) continue;
-            const link = this.channelLink(channel.channelId);
-            if (seen.has(link)) continue;
-            seen.add(link);
-            list.push({
-                name: String(channel.channelName || "").trim() || channel.channelId,
-                link,
-                imageUrl: coverUrl(channel.channelImageUrl)
-            });
-        }
-        return { list, hasNextPage: rows.length >= PAGE_SIZE && list.length > 0 };
+        const add = card => { if (card && !seen.has(card.link)) { seen.add(card.link); list.push(card); } };
+        for (const row of channelRows) add(this.channelCard(row));
+        for (const row of liveRows) add(this.liveCard(row, row.live));
+        if (page === 1 && !list.length) for (const card of await this.scanLives(q)) add(card);
+
+        return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
     }
 
     // ---- detail -----------------------------------------------------------
@@ -213,12 +301,13 @@ class DefaultExtension extends MProvider {
         ]);
         if (!channel || !channel.channelName) throw new Error("채널 정보를 찾을 수 없습니다.");
 
+        const sort = this.vodSort;
         const videos = [];
         let totalPages = 1;
         for (let p = 0; p < Math.min(totalPages, MAX_VOD_PAGES); p++) {
             let content;
             try {
-                content = await this.api(`/service/v1/channels/${id}/videos?sortType=LATEST&pagingType=PAGE&page=${p}&size=${VOD_PAGE_SIZE}`);
+                content = await this.vodPage(id, p, sort);
             } catch (e) {
                 if (p === 0) throw e;
                 break; // keep what we already have
@@ -271,6 +360,15 @@ class DefaultExtension extends MProvider {
             status: 0,
             chapters
         };
+    }
+
+    async vodPage(id, p, sort) {
+        const path = s => `/service/v1/channels/${id}/videos?sortType=${s}&pagingType=PAGE&page=${p}&size=${VOD_PAGE_SIZE}`;
+        try { return await this.api(path(sort)); }
+        catch (e) {
+            if (sort === "LATEST") throw e;
+            return this.api(path("LATEST"));
+        }
     }
 
     // ---- playback ---------------------------------------------------------
@@ -358,4 +456,4 @@ class DefaultExtension extends MProvider {
         videos.push({ url: mpdUrl, originalUrl: mpdUrl, quality: "자동 (DASH)", headers, subtitles: [] });
         return videos;
     }
-}
+            }
