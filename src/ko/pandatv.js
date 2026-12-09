@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.14",
+        "version": "1.0.15",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -765,6 +765,9 @@ class DefaultExtension extends MProvider {
     openable(items, category) {
         return items.filter(function (it) {
             if (!it || !it.userId || lockedReason(it)) return false;
+            // «성인»은 카테고리가 adt이거나 19+ 표시(isAdult)가 있는 방송 모두.
+            // 19+ 방송이어도 카테고리는 다른 값일 수 있기 때문.
+            if (category === "adt") return it.category === "adt" || it.isAdult === true;
             if (category && it.category !== category) return false;
             return true;
         });
