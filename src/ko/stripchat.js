@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.44",
+        "version": "1.3.47",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.44";
+const VERSION = "1.3.47";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -160,9 +160,22 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    cdnCookie() {
+        try {
+            return !!new SharedPreferences().get("cdn_cookie");
+        } catch (e) {
+            return false;
+        }
+    }
+
     withCookie(url, headers) {
         var cookie = this.userCookie();
-        if (!cookie || !/^https?:\/\/([^\/]+\.)?stripchat\.com(\/|$)/i.test(String(url || ""))) return headers;
+        if (!cookie) return headers;
+        var u = String(url || "");
+        var isSite = /^https?:\/\/([^\/]+\.)?stripchat\.com(\/|$)/i.test(u);
+        // 영상 서버(CDN)에도 쿠키를 보내는 시험 옵션(기본 꺼짐).
+        var isCdn = /^https?:\/\/([^\/]+\.)?(doppiocdn\.com|saawsedge\.com)(\/|$)/i.test(u);
+        if (!isSite) return headers;
         var out = {};
         var has = false;
         Object.keys(headers || {}).forEach(function (k) {
@@ -403,7 +416,10 @@ class DefaultExtension extends MProvider {
         }
         this._frontNote = "";
         var total = res.data.filteredCount || res.data.totalCount || 0;
-        return { raw: res.data.models, more: offset + res.data.models.length < total && res.data.models.length >= PER_PAGE };
+        var got = res.data.models.length;
+        // 서버가 한 번에 60개보다 적게 줄 수 있으므로 «60개 이상»을 요구하지 않는다.
+        // 총 개수를 알면 총 개수로, 모르면 빈 응답이 올 때까지 이어서 불러온다.
+        return { raw: res.data.models, got: got, more: got > 0 && (total ? offset + got < total : true) };
     }
 
     async fillFront(page, opts, sort) {
@@ -411,16 +427,16 @@ class DefaultExtension extends MProvider {
         if (!this._buckets) this._buckets = {};
         // 1페이지(새로고침)에서는 캐시를 버려 이전 실패(빈 결과)가 계속 남지 않게 한다.
         if (page === 1) delete this._buckets[key];
-        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false, stats: { raw: 0, hd: 0, live: 0 } };
+        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, offset: 0, more: true, miss: false, stats: { raw: 0, hd: 0, live: 0 } };
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
         var guard = 0;
-        while ((sort === "viewersCount" || bucket.items.length < need) && bucket.more && bucket.api < 8 && guard < 8) {
+        while ((sort === "viewersCount" || bucket.items.length < need) && bucket.more && bucket.api < (sort === "viewersCount" ? 12 : 24) && guard < 12) {
             guard++;
             bucket.api++;
             var batch;
             try {
-                batch = await this.frontBatch((bucket.api - 1) * PER_PAGE, opts, sort);
+                batch = await this.frontBatch(bucket.offset, opts, sort);
             } catch (e) {
                 bucket.more = false;
                 bucket.miss = true;
@@ -454,6 +470,7 @@ class DefaultExtension extends MProvider {
                 seen[id] = 1;
                 bucket.items.push(m);
             });
+            bucket.offset += batch.raw.length;
             bucket.more = batch.more;
         }
         if (bucket.miss && !bucket.items.length) return null;
@@ -1446,7 +1463,7 @@ class DefaultExtension extends MProvider {
                 earlyNote = early.note;
                 if (early.videos.length) return early.videos;
             } catch (e) {}
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.44) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.47) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
             var direct = await this.streamById(hid);
             if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("라이브", earlyNote), headers: earlyHeaders }];
         }
@@ -1467,7 +1484,7 @@ class DefaultExtension extends MProvider {
                 out = [];
                 note = "방 프리셋 정보를 읽지 못함";
             }
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.44) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.47) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
         }
         if (!out.length) {
             var urls = m.stream.urls || {};
@@ -1621,6 +1638,8 @@ class DefaultExtension extends MProvider {
         var sn = streamName;
         var candidates = [
             "https://edge-hls.doppiocdn.com/hls/" + sn + "/master/" + sn + "_auto.m3u8",
+            "https://edge-hls.doppiocdn.com/hls/" + sn + "/master/" + sn + "_auto.m3u8?playlistType=standard",
+            "https://edge-hls.doppiocdn.com/hls/" + sn + "/master/" + sn + "_auto.m3u8?playlistType=lowLatency",
             "https://edge-hls.saawsedge.com/hls/" + sn + "/master/" + sn + "_auto.m3u8",
         ];
         if (server) {
@@ -1647,7 +1666,7 @@ class DefaultExtension extends MProvider {
             okHosts++;
             var chk = await this.dropAdVariants(found, headers);
             if (!chk.list.length) {
-                diags.push(String(candidates[c]).replace(/^https:\/\//, "").slice(0, 70) + "\n" + chk.note);
+                diags.push({ host: String(candidates[c]).replace(/^https:\/\//, ""), checks: chk.checks || [] });
                 continue;
             }
             if (chk.note) droppedAny = true;
@@ -1660,8 +1679,21 @@ class DefaultExtension extends MProvider {
         merged.sort(function (a, b) { return self.qScore(b.quality) - self.qScore(a.quality); });
         if (!merged.length) {
             if (diags.length) {
-                this._adDiag = diags.slice(0, 2).join("\n\n");
-                return { videos: [], note: "전 화질이 광고/VOD로 판정됨" };
+                // 진단: 서버별 판정과 재생목록 첫 줄을 화질 목록 항목으로 보여준다(재생 주소는 껍데기).
+                var firstUrl = diags[0].checks.length ? diags[0].checks[0].v.url : candidates[0];
+                var rows = ["진단 전 화질 광고/VOD 판정 (" + diags.length + "/" + okHosts + "곳)"];
+                diags.slice(0, 3).forEach(function (d, di) {
+                    var h = d.host.replace(/\/hls\/.*?(\/master|$)/, "$1").replace(/_auto\.m3u8/, "");
+                    rows.push("H" + (di + 1) + " " + h.slice(0, 31));
+                    d.checks.slice(0, 5).forEach(function (ck) { rows.push(("H" + (di + 1) + " " + ck.v.quality + " " + ck.info).slice(0, 36)); });
+                });
+                var hd = diags[0].checks[0] && diags[0].checks[0].head || [];
+                hd.slice(0, 10).forEach(function (l) { rows.push(("> " + l.replace(/https?:\/\//, "")).slice(0, 36)); });
+                var vids = rows.map(function (t, ri) {
+                    var du = firstUrl + (firstUrl.indexOf("#") === -1 ? "#" : "&") + "d" + ri;
+                    return { url: du, originalUrl: du, quality: t, headers: headers };
+                });
+                return { videos: vids, note: "" };
             }
             return { videos: [], note: "마스터 재생목록 " + candidates.length + "곳 모두 실패" };
         }
@@ -1670,15 +1702,6 @@ class DefaultExtension extends MProvider {
         var note = best < 720 ? (cam ? "" : "cam API 실패, ID로 대체, ") + "마스터 " + okHosts + "/" + candidates.length + "곳 응답, 최대 " + best + "p" : "";
         if (adNote) note = note ? note + ", " + adNote : adNote;
         if (note) merged[0].quality = this.withNote(merged[0].quality, note);
-        // 진단: 서버 정보(cam API)가 실패하면 원인을 화질 목록 끝에 짧게 표시한다(재생 주소는 가장 낮은 화질과 동일).
-        if (!cam && camDiag.length) {
-            var tail = merged[merged.length - 1];
-            camDiag.forEach(function (t, di) {
-                // 같은 주소는 앱이 합칠 수 있어, 영향 없는 #조각을 붙여 서로 다른 항목으로 만든다.
-                var du = tail.url + (tail.url.indexOf("#") === -1 ? "#" : "&") + "diag" + di;
-                merged.push({ url: du, originalUrl: du, quality: "진단 " + t.slice(0, 34), headers: headers });
-            });
-        }
         return { videos: merged, note: note };
     }
 
@@ -1715,12 +1738,13 @@ class DefaultExtension extends MProvider {
                 var dur = (body.match(/#EXTINF:([\d.]+)/) || [])[1] || "";
                 var info = "seg" + segs.length + (end ? " END" : "") + (vod ? " VOD" : "") + (cpa ? " cpa" : "") + (dur ? " " + dur + "s" : "");
                 var sample = body.split(/\r?\n/).slice(0, 9).join(" | ").slice(0, 420);
-                return { v: v, ad: end || vod || cpa || segs.length <= 1, info: info, sample: sample };
-            }).catch(function () { return { v: v, ad: false, info: "조회 실패", sample: "" }; });
+                var head = body.split(/\r?\n/).filter(function (l) { return l.trim(); }).slice(0, 12);
+                return { v: v, ad: end || vod || cpa || segs.length <= 1, info: info, sample: sample, head: head };
+            }).catch(function () { return { v: v, ad: false, info: "조회 실패", sample: "", head: [] }; });
         }));
         var keep = checks.filter(function (c) { return !c.ad; }).map(function (c) { return c.v; });
         var dropped = checks.filter(function (c) { return c.ad; });
-        if (!keep.length) return { list: [], note: checks.map(function (c, i) { return c.v.quality + " [" + c.info + "]" + (i === 0 ? " " + c.sample : ""); }).join("\n") };
+        if (!keep.length) return { list: [], checks: checks, note: checks.map(function (c, i) { return c.v.quality + " [" + c.info + "]" + (i === 0 ? " " + c.sample : ""); }).join("\n") };
         return { list: keep, note: dropped.length ? dropped.map(function (c) { return c.v.quality + " 제외(" + c.info + ")"; }).join(", ") : "" };
     }
 
@@ -1839,4 +1863,4 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-}
+    }
