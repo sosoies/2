@@ -641,7 +641,7 @@
     "version": "1.0.0",
     "isNsfw": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/gofile.js",
-    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domainhttps://gofile.io",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://gofile.io",
     "apiUrl": ""
   },
   {
@@ -657,7 +657,7 @@
     "id": 56556728,
     "name": "Weverse",
     "lang": "ko",
-    "baseUrl": "https://weverse.io"
+    "baseUrl": "https://weverse.io",
     "version": "1.0.0",
     "isNsfw": false,
     "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/wevers.js",
