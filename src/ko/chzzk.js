@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://chzzk.naver.com",
     "apiUrl": "https://api.chzzk.naver.com",
     "iconUrl": "https://raw.githubusercontent.com/<you>/<repo>/main/icon/chzzk.png",
-    "version": "1.1.3",
+    "version": "1.2.1",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -18,6 +18,25 @@ const PAGE_SIZE = 20;
 const VOD_PAGE_SIZE = 24;
 const MAX_VOD_PAGES = 10;
 const SCAN_PAGES = 5;
+
+const SCOPES = [
+    ["all", "전체"],
+    ["following", "팔로우 스트리머"]
+];
+
+const LIVE_SORTS = [
+    ["POPULAR", "인기순"],
+    ["LATEST", "최신순"]
+];
+
+const TAB_SAVE_OPTIONS = [
+    ["0", "저장하지 않음"],
+    ["1", "선택한 조건을 인기 탭에 저장"],
+    ["2", "선택한 조건을 최신 탭에 저장"],
+    ["3", "인기 탭 기본값 복원"],
+    ["4", "최신 탭 기본값 복원"],
+    ["5", "두 탭 모두 기본값 복원"]
+];
 
 const utf8Fix = body => {
     if (!/[\x80-\xff]/.test(body) || /[^\x00-\xff]/.test(body)) return body;
@@ -57,12 +76,84 @@ function coverUrl(value) {
     } catch { return ""; }
 }
 
+function optionLabel(pairs, value, fallback) {
+    const target = String(value ?? "");
+    const found = pairs.find(([v]) => String(v) === target);
+    return found ? found[1] : fallback;
+}
+
 class DefaultExtension extends MProvider {
+    constructor() {
+        super();
+        this._memPref = {};
+    }
+
     get supportsLatest() { return true; }
 
     get client() { return this._client || (this._client = new Client()); }
 
-    pref(key) { try { return String(new SharedPreferences().get(key) ?? "").trim(); } catch { return ""; } }
+    get sourceKey() { return String((this.source && this.source.id) || "931473527"); }
+
+    pref(key) {
+        try {
+            const v = new SharedPreferences().get(key);
+            if (v !== null && v !== undefined && String(v).trim() !== "") return String(v).trim();
+        } catch {}
+        return Object.prototype.hasOwnProperty.call(this._memPref, key) ? String(this._memPref[key] ?? "").trim() : "";
+    }
+
+    setPref(key, value) {
+        const str = String(value ?? "");
+        this._memPref[key] = str;
+        try {
+            const sp = new SharedPreferences();
+            if (typeof sp.setString === "function") sp.setString(key, str);
+            if (typeof sp.set === "function") sp.set(key, str);
+        } catch {}
+    }
+
+    get tabPrefs() {
+        const popScope = this.pref(`chzzk_pop_scope_${this.sourceKey}`) || "all";
+        const popSort = this.pref(`chzzk_pop_sort_${this.sourceKey}`) || "POPULAR";
+        const latestScope = this.pref(`chzzk_latest_scope_${this.sourceKey}`) || "all";
+        const latestSort = this.pref(`chzzk_latest_sort_${this.sourceKey}`) || "LATEST";
+        return { popScope, popSort, latestScope, latestSort };
+    }
+
+    applyTabSave(filters, scope, sort) {
+        const action = String(this.filterValue(filters, "tab_save", "0") || "0");
+        const scopeLabel = optionLabel(SCOPES, scope, "전체");
+        const sortLabel = optionLabel(LIVE_SORTS, sort, "인기순");
+
+        if (action === "1") {
+            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, scope || "all");
+            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, sort || "POPULAR");
+            return `[인기 탭 저장] ${scopeLabel} · ${sortLabel}`;
+        }
+        if (action === "2") {
+            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, scope || "all");
+            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, sort || "LATEST");
+            return `[최신 탭 저장] ${scopeLabel} · ${sortLabel}`;
+        }
+        if (action === "3") {
+            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
+            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
+            return "[인기 탭 기본값 복원]";
+        }
+        if (action === "4") {
+            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
+            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            return "[최신 탭 기본값 복원]";
+        }
+        if (action === "5") {
+            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
+            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
+            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
+            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            return "[두 탭 모두 기본값 복원]";
+        }
+        return "";
+    }
 
     get siteUrl() { return this.source.baseUrl.replace(/\/+$/, ""); }
 
@@ -167,9 +258,17 @@ class DefaultExtension extends MProvider {
         return v === "POPULAR" || v === "1" ? "POPULAR" : "LATEST";
     }
 
-    getPopular(page) { return this.liveList("POPULAR", page); }
+    getPopular(page) {
+        const { popScope, popSort } = this.tabPrefs;
+        if (popScope === "following") return this.followingList("", page);
+        return this.liveList(popSort, page);
+    }
 
-    getLatestUpdates(page) { return this.liveList("LATEST", page); }
+    getLatestUpdates(page) {
+        const { latestScope, latestSort } = this.tabPrefs;
+        if (latestScope === "following") return this.followingList("", page);
+        return this.liveList(latestSort, page);
+    }
 
     // Tries the requested sort first; an API that rejects it falls back to the popular list.
     async fetchLives(sort, cursor) {
@@ -181,7 +280,7 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    async liveList(sort, page) {
+    async liveList(sort, page, notice = "") {
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
         if (!/^[A-Z_]+$/.test(sort)) throw new Error("Bad sort.");
         const store = new SharedPreferences();
@@ -194,6 +293,13 @@ class DefaultExtension extends MProvider {
         const content = await this.fetchLives(sort, cursor);
         const rows = (content && content.data) || [];
         const list = [], seen = new Set();
+        if (page === 1 && notice) {
+            list.push({
+                name: notice,
+                link: "/tab-notice",
+                imageUrl: ""
+            });
+        }
         for (const row of rows) {
             const card = this.liveCard(row);
             if (!card || seen.has(card.link)) continue;
@@ -244,11 +350,18 @@ class DefaultExtension extends MProvider {
 
     getFilterList() {
         return [
-            { type_name: "HeaderFilter", name: "검색어 없이 정렬을 고르면 생방송 목록이 정렬됩니다. 검색어를 넣으면 스트리머 닉네임(오프라인 포함)과 방송 제목을 함께 검색합니다." },
+            { type_name: "HeaderFilter", name: "검색어 없이 정렬을 고르면 생방송 목록이 정렬됩니다. 검색어를 넣으면 스트리머 닉네임(오프라인 포함)과 방송 제목을 함께 검색합니다. '팔로우 스트리머'는 설정에 NID_AUT/NID_SES가 필요하고, 검색어는 닉네임 필터로 쓰입니다." },
+            {
+                type_name: "SelectFilter", type: "scope", name: "보기", state: 0,
+                values: SCOPES.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+            },
             {
                 type_name: "SelectFilter", type: "live_sort", name: "생방송 정렬", state: 0,
-                values: [["POPULAR", "인기순"], ["LATEST", "최신순"]]
-                    .map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+                values: LIVE_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+            },
+            {
+                type_name: "SelectFilter", type: "tab_save", name: "인기/최신 탭 저장", state: 0,
+                values: TAB_SAVE_OPTIONS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
             }
         ];
     }
@@ -265,7 +378,12 @@ class DefaultExtension extends MProvider {
 
     async search(query, page, filters) {
         const q = String(query || "").trim();
-        if (!q) return this.liveList(this.filterValue(filters, "live_sort", "POPULAR"), page); // no keyword: browse live streams
+        const scope = this.filterValue(filters, "scope", "all");
+        const sort = this.filterValue(filters, "live_sort", "POPULAR");
+        const notice = page === 1 ? this.applyTabSave(filters, scope, sort) : "";
+
+        if (scope === "following") return this.followingList(q, page, notice);
+        if (!q) return this.liveList(sort, page, notice); // no keyword: browse live streams
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
 
         const offset = (page - 1) * PAGE_SIZE;
@@ -281,12 +399,51 @@ class DefaultExtension extends MProvider {
         const channelRows = channels.failed ? [] : ((channels && channels.data) || []);
         const liveRows = !lives || lives.failed ? [] : ((lives && lives.data) || []);
         const list = [], seen = new Set();
+        if (page === 1 && notice) {
+            list.push({
+                name: notice,
+                link: "/tab-notice",
+                imageUrl: ""
+            });
+        }
         const add = card => { if (card && !seen.has(card.link)) { seen.add(card.link); list.push(card); } };
         for (const row of channelRows) add(this.channelCard(row));
         for (const row of liveRows) add(this.liveCard(row, row.live));
         if (page === 1 && !list.length) for (const card of await this.scanLives(q)) add(card);
 
         return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
+    }
+
+    // Followed streamers of the logged-in account, live ones first. The keyword filters by nickname.
+    async followingList(q, page, notice = "") {
+        if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
+        if (!this.pref("nid_aut") || !this.pref("nid_ses"))
+            throw new Error("팔로우 스트리머를 보려면 확장 설정에 NID_AUT와 NID_SES를 입력해 주세요.");
+        const content = await this.api("/service/v1/channels/followings?page=0&size=505");
+        const rows = (content && (content.followingList || content.data)) || [];
+        const needle = q.toLowerCase();
+        const live = [], offline = [], seen = new Set();
+        for (const row of rows) {
+            const channel = (row && row.channel) || row;
+            const id = (row && row.channelId) || (channel && channel.channelId) || "";
+            if (!/^[0-9a-f]{32}$/.test(id) || seen.has(id)) continue;
+            const name = String((channel && channel.channelName) || "").trim() || id;
+            if (needle && !name.toLowerCase().includes(needle)) continue;
+            seen.add(id);
+            const isLive = !!((row.streamer && row.streamer.openLive) || (channel && channel.openLive));
+            (isLive ? live : offline).push({ name, link: this.channelLink(id), imageUrl: coverUrl(channel && channel.channelImageUrl) });
+        }
+        const all = live.concat(offline);
+        const start = (page - 1) * PAGE_SIZE;
+        const slice = all.slice(start, start + PAGE_SIZE);
+        if (page === 1 && notice) {
+            slice.unshift({
+                name: notice,
+                link: "/tab-notice",
+                imageUrl: ""
+            });
+        }
+        return { list: slice, hasNextPage: all.length > start + PAGE_SIZE };
     }
 
     // ---- detail -----------------------------------------------------------
@@ -456,4 +613,4 @@ class DefaultExtension extends MProvider {
         videos.push({ url: mpdUrl, originalUrl: mpdUrl, quality: "자동 (DASH)", headers, subtitles: [] });
         return videos;
     }
-            }
+                    }
