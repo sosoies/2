@@ -930,10 +930,11 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    async bunkrVideo(page) {
+async bunkrVideo(page) {
         var hit = this._playCache[page];
         if (hit && Date.now() - hit.at < 120000) return hit.list;
         var m = String(page).match(/^https?:\/\/([^/]+)(\/.*)$/);
+        var host = m ? m[1] : (this.readStore(STORE_BK_HOST) || "bunkr.si");
         var got = m ? await this.bunkrPage(m[2], m[1]) : { html: "" };
         if (!got.status) throw new Error("기기에서 Bunkr가 응답하지 않습니다.");
         var html = got.html;
@@ -944,14 +945,25 @@ class DefaultExtension extends MProvider {
         var out = cdn;
         if (signer) {
             var path = decodeURIComponent(cdn.replace(/^https?:\/\/[^/]+/, "").split("?")[0]);
-            var sres = await this.client.get(signer + "?path=" + encodeURIComponent(path), { "User-Agent": UA });
+            var sres = await this.client.get(signer + "?path=" + encodeURIComponent(path), {
+                "User-Agent": UA,
+                "Referer": "https://" + host + "/",
+            });
             var sig = null;
             try { sig = JSON.parse(sres.body); } catch (e) {}
             if (!sig || !sig.token) throw new Error("Bunkr: 비디오 재생 권한을 가져오지 못했습니다.");
             out = cdn + (cdn.indexOf("?") === -1 ? "?" : "&") + "token=" + encodeURIComponent(sig.token) + "&ex=" + encodeURIComponent(sig.ex);
         }
         var ext = ((cdn.split("?")[0].match(/\.([A-Za-z0-9]+)$/) || [])[1] || "video").toUpperCase();
-        var list = [{ url: out, originalUrl: out, quality: "Bunkr · " + ext, headers: { "User-Agent": UA } }];
+        var list = [{
+            url: out,
+            originalUrl: out,
+            quality: "Bunkr · " + ext,
+            headers: {
+                "User-Agent": UA,
+                "Referer": "https://" + host + "/",
+            },
+        }];
         this._playCache[page] = { at: Date.now(), list: list };
         return list;
     }
