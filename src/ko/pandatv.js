@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.9",
+        "version": "1.0.12",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -381,7 +381,7 @@ class DefaultExtension extends MProvider {
     async openWebViewLogin(targetUrl) {
         var url = targetUrl || LOGIN_URL;
         if (typeof WebView === "undefined" || !WebView || typeof WebView.open !== "function") {
-            throw new Error("이 Mangayomi 실행 환경에서는 WebView.open을 사용할 수 없습니다.");
+            throw new Error("이 Mangayomi 앱에서는 웹뷰 로그인을 쓸 수 없습니다. 검색창에 «쿠키 » 다음에 PC 브라우저의 Cookie 값을 붙여 넣어 저장해 주세요.");
         }
 
         var res = await WebView.open({
@@ -682,8 +682,73 @@ class DefaultExtension extends MProvider {
         };
     }
 
+    // 검색창에 «진단»을 입력하면 목록 상태를 카드로 보여 준다. 쿠키 값은 표시하지 않는다.
+    async diagResult() {
+        var lives = await this.fetchLives("user");
+        var cookie = this._cookie || "";
+        var names = cookie.split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
+        var reasons = {};
+        var types = {};
+        var adult = 0;
+        var adt = 0;
+        var open = 0;
+        for (var i = 0; i < lives.length; i++) {
+            var it = lives[i];
+            var r = lockedReason(it);
+            if (r) reasons[r] = (reasons[r] || 0) + 1; else open++;
+            var t = String(it.type);
+            types[t] = (types[t] || 0) + 1;
+            if (it.isAdult === true) adult++;
+            if (it.category === "adt") adt++;
+        }
+        function pairs(o) {
+            var k = Object.keys(o);
+            return k.length ? k.map(function (x) { return x + " " + o[x]; }).join(", ") : "없음";
+        }
+        var lines = [
+            "진단: 서버가 준 방송 " + lives.length + "개, 표시 가능 " + open + "개",
+            "제외 사유: " + pairs(reasons),
+            "19+ 표시(isAdult) " + adult + "개 / 성인 카테고리 " + adt + "개",
+            "type 값: " + pairs(types),
+            "쿠키 이름: " + (names.length ? names.join(", ") : "없음"),
+            "userLoginIdx 쿠키: " + (cookieValue(cookie, "userLoginIdx") ? "있음" : "없음") + " / sessKey 쿠키: " + (cookieValue(cookie, "sessKey") ? "있음" : "없음"),
+            "X-Device-Info 전송: " + (deviceInfo(cookie) ? "예" : "아니오"),
+            "수동 쿠키 설정: " + (this.readUiPreference("pandatv_manual_cookie") ? "있음" : "없음") +
+                " / 저장된 로그인 세션: " + (this.readPreferenceValue("pandatv_session_cookie") ? "있음" : "없음") +
+                " / WebView.open: " + ((typeof WebView !== "undefined" && WebView && typeof WebView.open === "function") ? "사용 가능" : "사용 불가"),
+        ];
+        return {
+            list: lines.map(function (line) { return { name: line, imageUrl: "", link: "/play/diag" }; }),
+            hasNextPage: false,
+        };
+    }
+
+    // 검색창에 «쿠키 이름=값; 이름=값…»을 입력하면 로그인 쿠키로 저장한다. 값은 화면에 표시하지 않는다.
+    async saveCookieResult(raw) {
+        var cookie = mergeCookies(raw);
+        if (!cookieValue(cookie, "sessKey")) {
+            throw new Error("입력한 쿠키에 sessKey가 없습니다. PC 브라우저 요청 헤더의 Cookie 값 전체를 붙여 넣어 주세요.");
+        }
+        this.setSessionCookie(cookie, true);
+        if (!this.readPreferenceValue("pandatv_session_cookie")) {
+            throw new Error("쿠키를 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        }
+        this._cache = null;
+        return this.diagResult();
+    }
+
+    // 검색창에 «로그인»을 입력하면 웹뷰 로그인 창을 열고, 끝나면 상태를 보여 준다.
+    async loginResult() {
+        await this.ensureLoggedIn("", true);
+        return this.diagResult();
+    }
+
     async search(query, page, filters) {
         var text = String(query || "").trim();
+        if (text === "진단") return this.diagResult();
+        var cm = text.match(/^쿠키\s*[:：]?\s*([\s\S]+)$/);
+        if (cm) return this.saveCookieResult(cm[1]);
+        if (text === "로그인") return this.loginResult();
         var fromLink = userFrom(text);
         if (fromLink) return this.channelResult(fromLink);
         var sort = this.pick(filters, "정렬", "user");
