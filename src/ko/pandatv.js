@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.4",
+        "version": "1.0.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -16,7 +16,8 @@ const mangayomiSources = [
 ];
 
 // PandaTV(pandalive.co.kr) 라이브 방송. 실제 접속해 확인한 사이트 공개 API:
-//   목록     POST /v1/live          orderBy, onlyNewBj, onlyRealTimeYN, limit, offset
+//   목록     POST /v1/live/index    orderBy, onlyNewBj, onlyRealTimeYN, globalSortYN, subtitleSortYN, limit, offset
+//            (사이트 LIVE 페이지가 쓰는 주소. 실패하면 예전 주소 POST /v1/live로 다시 시도)
 //   프로필   POST /v1/member/bj     userId = BJ 아이디(/play/… 주소에 쓰이는 값)
 //   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
 //   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
@@ -114,11 +115,31 @@ function mergeCookies() {
     return order.map(function (k) { return map[k]; }).join("; ");
 }
 
-// 19+, 비밀번호, 팬 전용, 유료. «성인» 카테고리 자체만으로는 제한하지 않음:
-// 사이트가 무료이며 성인 방송이 아닌 항목에도 해당 카테고리를 붙이기 때문.
+function cookieValue(cookie, name) {
+    var parts = String(cookie || "").split(";");
+    for (var i = 0; i < parts.length; i++) {
+        var token = parts[i].trim();
+        var eq = token.indexOf("=");
+        if (eq > 0 && token.substring(0, eq).trim() === name) return token.substring(eq + 1).trim();
+    }
+    return "";
+}
+
+// 사이트의 API 요청에는 X-Device-Info 헤더가 붙는다:
+//   {"t":"webPc","v":"1.0","ui":"<로그인 계정 번호>","ck":{"sessKeyAsp":""}}
+// ui는 userLoginIdx 쿠키 값과 같다. 이 헤더가 없으면 서버가 로그인하지 않은 요청으로
+// 취급할 수 있어, 로그인 쿠키가 있을 때만 같은 형태로 보낸다.
+function deviceInfo(cookie) {
+    var ui = cookieValue(cookie, "userLoginIdx");
+    if (!ui) return "";
+    return JSON.stringify({ t: "webPc", v: "1.0", ui: String(ui), ck: { sessKeyAsp: cookieValue(cookie, "sessKeyAsp") } });
+}
+
+// 비밀번호, 팬 전용, 유료. «성인» 카테고리나 isAdult 표시만으로는 막지 않음:
+// 19+ 방송은 계정에 권한이 있으면 사이트가 열어 주고, 권한이 없으면 재생 요청에서
+// needAdult로 응답하므로(gateOf) 서버의 판단에 따른다.
 function lockedReason(item) {
     if (!item) return "";
-    if (item.isAdult === true) return "19+";
     if (item.isPw === true) return "비밀번호";
     var type = String(item.type || "");
     if (type && type !== "free") return type === "fan" ? "팬 전용" : "유료";
@@ -231,6 +252,7 @@ function cardOf(item) {
     var viewers = item.user == null ? "0" : String(item.user);
     var bits = [title, nick, viewers + "명 시청 중", categoryName(item.category)];
     if (item.liveType === "rec" || item.onAirType === "rec") bits.push("녹화방송");
+    if (item.isAdult === true) bits.push("19+");
     var reason = lockedReason(item);
     if (reason) bits.push("열 수 없음 (" + reason + ")");
     return {
@@ -253,21 +275,20 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
+    // 설정 화면(getSourcePreferences)에 선언한 값은 new SharedPreferences().get(key)로,
+    // 확장이 직접 저장하는 값은 getString/setString으로 읽고 쓴다. 두 저장소는 서로 다르다.
+    readUiPreference(key) {
+        try {
+            var v = new SharedPreferences().get(key);
+            return v ? String(v) : "";
+        } catch (e) {}
+        return "";
+    }
+
     readPreferenceValue(key) {
         try {
-            if (typeof SharedPreferences !== "undefined" && SharedPreferences && typeof SharedPreferences.getString === "function") {
-                return SharedPreferences.getString(key) || "";
-            }
-        } catch (e) {}
-        try {
-            if (typeof this.getPreference === "function") {
-                return this.getPreference(key) || "";
-            }
-        } catch (e) {}
-        try {
-            if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
-                return localStorage.getItem(key) || "";
-            }
+            var v = new SharedPreferences().getString(key, "");
+            return v ? String(v) : "";
         } catch (e) {}
         return "";
     }
@@ -275,26 +296,19 @@ class DefaultExtension extends MProvider {
     writePreferenceValue(key, value) {
         var str = String(value || "");
         try {
-            if (typeof SharedPreferences !== "undefined" && SharedPreferences && typeof SharedPreferences.setString === "function") {
-                SharedPreferences.setString(key, str);
-            }
+            new SharedPreferences().setString(key, str);
+            return true;
         } catch (e) {}
-        try {
-            if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
-                localStorage.setItem(key, str);
-            }
-        } catch (e) {}
+        return false;
     }
 
     restoreSavedCookie() {
-        var manual = String(this.readPreferenceValue("pandatv_manual_cookie") || "").trim();
         var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
-        // 새 웹뷰 세션을 저장한 뒤에는 예전 수동 쿠키가 새 세션을 덮지 않도록
-        // 저장된 세션을 우선한다.
-        var merged = mergeCookies(manual, saved);
-        this._cookie = merged;
-        this._loggedIn = false; // 쿠키가 존재한다는 사실만으로 서버 로그인 상태를 단정하지 않는다.
-        return merged;
+        var manual = String(this.readUiPreference("pandatv_manual_cookie") || "").trim();
+        // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
+        this._cookie = mergeCookies(saved || manual);
+        this._loggedIn = false;
+        return this._cookie;
     }
 
     setSessionCookie(cookieStr, persist) {
@@ -385,8 +399,6 @@ class DefaultExtension extends MProvider {
         }
 
         this.setSessionCookie(freshCookie, true);
-        // 사용자가 입력한 과거 수동 쿠키가 새 로그인 세션을 오염시키지 않게 비운다.
-        this.writePreferenceValue("pandatv_manual_cookie", "");
         this.restoreSavedCookie();
         this._cache = null;
         return true;
@@ -397,7 +409,7 @@ class DefaultExtension extends MProvider {
             this.restoreSavedCookie();
             if (this._cookie) return true;
         }
-        this.invalidateSession();
+        this._cache = null;
         var ok = await this.openWebViewLogin(LOGIN_URL);
         if (!ok) throw new Error(lockedMessage("login", nick));
         return true;
@@ -413,13 +425,16 @@ class DefaultExtension extends MProvider {
     }
 
     apiHeaders(referer) {
-        return this.withCookie({
+        var h = this.withCookie({
             "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "Origin": SITE,
             "Referer": referer || (SITE + "/"),
             "User-Agent": UA,
         });
+        var info = deviceInfo(h["Cookie"]);
+        if (info) h["X-Device-Info"] = info;
+        return h;
     }
 
     playHeaders(userId) {
@@ -475,7 +490,8 @@ class DefaultExtension extends MProvider {
     // 전체 목록은 약 200개 안팎이므로 한 번에 가져온 뒤 페이지로 나눈다.
     // 그래야 카테고리나 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
     // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
-    async fetchLives(sort) {
+    async fetchLives(sort, path) {
+        var endpoint = path || "/v1/live/index";
         this.restoreSavedCookie();
         var key = sort || "user";
         var now = Date.now();
@@ -486,13 +502,22 @@ class DefaultExtension extends MProvider {
         var offset = 0;
         var total = 1;
         while (offset < total && offset < 2000) {
-            var data = await this.apiPost("/v1/live", {
-                orderBy: params.orderBy,
-                onlyNewBj: params.onlyNewBj,
-                onlyRealTimeYN: params.onlyRealTimeYN,
-                limit: "100",
-                offset: String(offset),
-            }, SITE + "/live");
+            var data;
+            try {
+                data = await this.apiPost(endpoint, {
+                    orderBy: params.orderBy,
+                    onlyNewBj: params.onlyNewBj,
+                    onlyRealTimeYN: params.onlyRealTimeYN,
+                    globalSortYN: "N",
+                    subtitleSortYN: "N",
+                    limit: "100",
+                    offset: String(offset),
+                }, SITE + "/live");
+            } catch (e) {
+                // 새 주소가 응답하지 않으면 예전 주소로 한 번 더 시도한다.
+                if (endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
+                throw e;
+            }
             if (data.result === false) {
                 var code = data && data.errorData && data.errorData.code;
                 var loginRequired = code === "needLogin" || /로그인/.test(String(data.message || ""));
@@ -506,11 +531,12 @@ class DefaultExtension extends MProvider {
                     try {
                         await this.ensureLoggedIn("", true);
                         this._cache = null;
-                        return await this.fetchLives(sort);
+                        return await this.fetchLives(sort, endpoint);
                     } finally {
                         this._fetchLoginRetry = false;
                     }
                 }
+                if (endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
                 throw new Error(data.message ? String(data.message) : "PandaTV에서 목록을 가져오지 못했습니다. 다시 시도를 눌러주세요.");
             }
             var list = data.list || [];
@@ -524,8 +550,8 @@ class DefaultExtension extends MProvider {
                 out.push(list[i]);
             }
             offset += list.length;
-            if (list.length < 100) break;
         }
+        if (!out.length && endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
         // 사이트는 유료 «listUp» 방송을 시청자 수가 적어도 맨 위에 고정한다.
         // 인기순과 최신순은 실제 순서를 따르며, 해당 항목은 사라지지 않고 맨 뒤로 보낸다.
         var organic = [];
