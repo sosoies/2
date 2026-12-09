@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.20",
+        "version": "1.3.26",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.20";
+const VERSION = "1.3.26";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -30,8 +30,6 @@ const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/6
 const GENDERS = [
     ["girls", "여성"],
     ["couples", "커플"],
-    ["trans", "트랜스"],
-    ["men", "남성"],
 ];
 
 // 확인된 카테고리(2026-11-10): tag=girls/<이름> 지정 시 목록이 실제로 변경됨.
@@ -93,8 +91,7 @@ const CATEGORIES = [
     ["group-sex", "그룹 섹스"],
 ];
 
-// 확인된 국가: tag=girls/<국가> 지정 시 해당 국가 또는 언어의 모델을 반환함.
-// 카테고리와 함께 사용할 수 없음(두 태그를 함께 지정하면 사이트가 무시함).
+// 국가 필터는 /api/front/models의 filterGroupTags를 통해 지원 카테고리와 조합할 수 있음.
 const COUNTRIES = [
     ["", "전체"],
     ["korean", "한국"],
@@ -276,16 +273,25 @@ class DefaultExtension extends MProvider {
     }
 
     async frontBatch(offset, opts, sort) {
-        var slug = (opts && (opts.country || opts.category)) || "";
-        if (opts && opts.isNew && !slug) slug = "new";
-        var tagId = slug === "new" ? "autoTagNew" : TAG_IDS[slug];
-        if (slug && !tagId) return null;
+        var tags = [];
+        var country = opts && opts.country;
+        var category = opts && opts.category;
+        if (country) {
+            if (!TAG_IDS[country]) return null;
+            tags.push(TAG_IDS[country]);
+        }
+        if (category) {
+            if (!TAG_IDS[category]) return null;
+            tags.push(TAG_IDS[category]);
+        }
+        if (opts && opts.isNew && !tags.length) tags.push("autoTagNew");
         var path = "/api/front/models?limit=" + PER_PAGE + "&offset=" + offset + "&primaryTag=" + this.primaryTag(opts && opts.gender);
-        if (tagId) path += "&filterGroupTags=" + encodeURIComponent(JSON.stringify([[tagId]]));
-        if (sort) path += "&sortBy=" + encodeURIComponent(sort);
+        // 각 필터를 별도 그룹으로 전달해 국가와 카테고리가 동시에 적용되도록 한다.
+        // 같은 그룹 안의 태그는 OR, 그룹 간에는 AND 조건으로 처리된다.
+        if (tags.length) path += "&filterGroupTags=" + encodeURIComponent(JSON.stringify(tags.map(function (id) { return [id]; })));
+        if (sort && sort !== "viewersCount") path += "&sortBy=" + encodeURIComponent(sort);
         var res = await this.apiFirst(path, "/");
         if (!res.data || !res.data.models) return null;
-        if (tagId && !res.data.models.length && !(res.data.filteredCount > 0)) return null;
         var total = res.data.filteredCount || res.data.totalCount || 0;
         return { raw: res.data.models, more: offset + res.data.models.length < total && res.data.models.length >= PER_PAGE };
     }
@@ -297,7 +303,7 @@ class DefaultExtension extends MProvider {
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
         var guard = 0;
-        while (bucket.items.length < need && bucket.more && bucket.api < 8 && guard < 8) {
+        while ((sort === "viewersCount" || bucket.items.length < need) && bucket.more && bucket.api < 8 && guard < 8) {
             guard++;
             bucket.api++;
             var batch;
@@ -335,6 +341,11 @@ class DefaultExtension extends MProvider {
             bucket.more = batch.more;
         }
         if (bucket.miss && !bucket.items.length) return null;
+        if (sort === "viewersCount") {
+            bucket.items.sort(function (a, b) {
+                return (Number(b.viewersCount) || 0) - (Number(a.viewersCount) || 0);
+            });
+        }
         var slice = bucket.items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
         return {
             list: slice.map(function (m) { return this.card(m); }, this),
@@ -543,12 +554,13 @@ class DefaultExtension extends MProvider {
             category: this.pick(filters, "카테고리", ""),
             country: this.pick(filters, "국가", ""),
             isNew: show === "new",
+            sort: this.pick(filters, "정렬", "stripRanking"),
         };
         if (!text) {
-            var listed = await this.fillFront(page, opts, "stripRanking").catch(function () { return null; });
+            var listed = await this.fillFront(page, opts, opts.sort).catch(function () { return null; });
             if (listed && (listed.list.length || opts.country)) return this.withDiag(listed, page);
-            // 국가 필터에서 front API가 실패했을 때 전체 목록으로 대체하면
-            // 선택한 국가와 무관한 모델이 섞이므로 국가 목록은 빈 결과로 종료한다.
+            // front API가 실패한 경우 기존 동작으로 복귀한다.
+            // 국가 필터도 기존 경로를 유지해 다른 필터의 조회 방식에 영향을 주지 않는다.
             if (opts.country) return this.withDiag({ list: [], hasNextPage: false }, page);
             return this.withDiag(await this.page(page, opts), page);
         }
@@ -1452,7 +1464,9 @@ class DefaultExtension extends MProvider {
                 finalUrl = (res && res.request && res.request.url) || url;
             }
             if (this.adPlaylist(body, finalUrl) || this.adPlaylist(body, url)) return false;
-            if (/#EXT-X-MOUFLON:(FILE|URI)/.test(body)) return false;
+            // MOUFLON FILE/URI는 Stripchat 재생목록의 확장 지시문이며
+            // HLS 세그먼트가 아니다. 이를 포함했다는 이유만으로 방송을
+            // 재생 불가 처리하면 다수의 정상 라이브가 목록에서 탈락한다.
             var segs = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; });
             if (!segs.length || segs.some(function (l) { return /(^|\/)media\.mp4(\?|$)/.test(l); })) return false;
             var id = (String(url).match(/\/(\d{5,})/) || [])[1];
@@ -1470,11 +1484,20 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "열 수 있는 라이브 방송만 표시합니다. 국가와 카테고리는 함께 적용되지 않으며, 국가를 선택하면 국가가 우선 적용됩니다. «내 즐겨찾기»는 로그인이 필요합니다. 웹뷰를 눌러 Stripchat에 로그인하세요.",
+                name: "열 수 있는 라이브 방송만 표시합니다. 국가와 지원 카테고리는 함께 적용됩니다. 정렬에서 시청자 수 높은 순을 선택할 수 있습니다. «내 즐겨찾기»는 로그인이 필요합니다. 웹뷰를 눌러 Stripchat에 로그인하세요.",
             },
             { type_name: "SelectFilter", name: "성별", state: 0, values: options(GENDERS) },
             { type_name: "SelectFilter", name: "국가", state: 0, values: options(COUNTRIES) },
             { type_name: "SelectFilter", name: "카테고리", state: 0, values: options(CATEGORIES) },
+            {
+                type_name: "SelectFilter",
+                name: "정렬",
+                state: 0,
+                values: options([
+                    ["stripRanking", "인기순(기본)"],
+                    ["viewersCount", "시청자 수 높은 순"],
+                ]),
+            },
             {
                 type_name: "SelectFilter",
                 name: "표시",
