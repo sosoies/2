@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.26",
+        "version": "1.3.31",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.26";
+const VERSION = "1.3.31";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -263,6 +263,8 @@ class DefaultExtension extends MProvider {
                 var res = await this.apiJson(hosts[i] + path, {
                     "Referer": hosts[i] + (refererPath || "/"),
                     "Accept": "application/json, text/plain, */*",
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "X-Requested-With": "XMLHttpRequest",
                     "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
                 });
                 if (res && res.data && res.status < 500) return res;
@@ -1359,9 +1361,21 @@ class DefaultExtension extends MProvider {
 
     cleanPresets(list) {
         var names = [];
-        (list || []).forEach(function (name) {
-            if (/^\d+p\d*$/.test(name) && names.indexOf(name) === -1) names.push(name);
-        });
+        var add = function (value) {
+            if (typeof value === "string") {
+                var matches = value.match(/\b\d{3,4}p\d{0,3}\b/g) || [];
+                matches.forEach(function (name) {
+                    if (names.indexOf(name) === -1) names.push(name);
+                });
+                return;
+            }
+            if (value && typeof value === "object") {
+                ["name", "label", "value", "quality", "preset", "resolution", "title"].forEach(function (key) {
+                    if (value[key] != null) add(value[key]);
+                });
+            }
+        };
+        (list || []).forEach(add);
         names.sort(function (a, b) {
             var pa = a.match(/^(\d+)p(\d+)?$/), pb = b.match(/^(\d+)p(\d+)?$/);
             var ra = (parseInt(pa[1], 10) * 1000) + (pa[2] ? parseInt(pa[2], 10) : 0);
@@ -1384,7 +1398,9 @@ class DefaultExtension extends MProvider {
                 for (var i = 0; i < models.length; i++) {
                     if (!models[i] || String(models[i].username).toLowerCase() !== want) continue;
                     var presets = models[i].presets || (models[i].broadcastSettings && models[i].broadcastSettings.presets) || [];
-                    return { presets: this.cleanPresets(presets), hls: models[i].hlsPlaylist || "", source: "api" };
+                    var cleaned = this.cleanPresets(presets);
+                    if (cleaned.length) return { presets: cleaned, hls: models[i].hlsPlaylist || "", source: "api" };
+                    // API 모델은 찾았지만 프리셋 배열이 비어 있으면 페이지 데이터도 확인한다.
                 }
             }
         }
@@ -1409,10 +1425,11 @@ class DefaultExtension extends MProvider {
         }
         var text = String((page && page.body) || "").replace(/\\u0022/g, '"').replace(/\\\//g, "/");
         if (!page || page.statusCode >= 400 || text.indexOf("broadcastSettings") === -1) return { presets: [], hls: "", source: "" };
-        var found = text.match(/"broadcastSettings"\s*:\s*\{[\s\S]{0,900}?"presets"\s*:\s*\[([^\]]*)\]/);
+        var found = text.match(/"broadcastSettings"\s*:\s*\{[\s\S]{0,5000}?"presets"\s*:\s*\[([^\]]*)\]/);
+        if (!found) found = text.match(/"presets"\s*:\s*\[([^\]]*)\]/);
         var names = [];
         if (found) {
-            var re = /"(\d+p\d*)"/g, mm;
+            var re = /"(\d{3,4}p\d{0,3})"/g, mm;
             while ((mm = re.exec(found[1])) !== null) {
                 if (names.indexOf(mm[1]) === -1) names.push(mm[1]);
             }
@@ -1422,22 +1439,82 @@ class DefaultExtension extends MProvider {
     }
 
     async publicVideos(id, name, headers, gender) {
-        var info = await this.presetInfo(name, gender);
-        var names = info.presets;
-        if (!names.length) return { videos: [], note: "방 프리셋 정보를 읽지 못함" };
-        var best = parseInt(names[0], 10) || 0;
-        if (best <= 480) return { videos: [], note: "해당 방은 " + names[0] + "만 송출 중" };
+        // 실제 방송 API에서 streamName과 HLS 서버를 가져온다.
+        // 모델 ID를 스트림 ID로 오인해 만든 URL은 사용하지 않는다.
+        // Stripchat에서 username 기반 cam API가 변경되어 모델 ID 기반 endpoint를 사용한다.
+        // id는 모델 목록/프로필 조회에서 전달되는 실제 model ID다.
+        var camRes = await this.apiFirst(
+            "/api/front/v2/models/" + encodeURIComponent(String(id)) + "/cam",
+            "/" + encodeURIComponent(name)
+        );
+        var cam = camRes && camRes.data && camRes.data.cam;
+        var streamName = cam && cam.streamName;
+        var viewServers = cam && cam.viewServers;
+        var server = viewServers && viewServers["flashphoner-hls"];
+        if (!streamName || !server) {
+            return { videos: [], note: "방송별 HLS 서버 정보를 가져오지 못함" };
+        }
+
+        var master = "https://b-" + server + ".doppiocdn.com/hls/" +
+            streamName + "/master_" + streamName + ".m3u8";
+        var res;
+        try {
+            res = await this.client.get(master, headers);
+        } catch (e) {
+            return { videos: [], note: "고화질 마스터 재생목록을 가져오지 못함" };
+        }
+        var body = String((res && res.body) || "");
+        if (!body || body.indexOf("#EXTM3U") === -1) {
+            return { videos: [], note: "고화질 마스터 재생목록 응답이 올바르지 않음" };
+        }
+
+        // 마스터 플레이리스트의 실제 variant URL과 해상도를 그대로 사용한다.
+        // playable() 사전검사는 MOUFLON 방식의 방송을 잘못 탈락시킬 수 있어
+        // 여기서는 호출하지 않는다. 재생목록/재생 URL 생성 함수는 변경하지 않는다.
+        var lines = body.split(/\r?\n/);
         var out = [];
-        for (var i = 0; i < names.length && i < 6; i++) {
-            var url = info.hls && /_\d+p\d*\.m3u8/.test(info.hls)
-                ? info.hls.replace(/_\d+p\d*\.m3u8/, "_" + names[i] + ".m3u8")
-                : "https://edge-hls.doppiocdn.media/hls/" + id + "/master/" + id + "_" + names[i] + ".m3u8";
-            if (await this.playable(url, headers)) {
-                out.push({ url: url, originalUrl: url, quality: names[i], headers: headers });
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line.indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+            var attrs = line;
+            var uri = "";
+            for (var j = i + 1; j < lines.length; j++) {
+                var candidate = lines[j].trim();
+                if (!candidate) continue;
+                if (candidate.charAt(0) === "#") continue;
+                uri = candidate;
+                i = j;
+                break;
+            }
+            if (!uri) continue;
+
+            var resolution = (attrs.match(/RESOLUTION=(\d+x\d+)/i) || [])[1] || "";
+            var nameMatch = (uri.match(/(?:^|[_/])(\d{3,4}p\d{0,3})(?:[_./?]|$)/i) || [])[1] || "";
+            var quality = nameMatch;
+            if (!quality && resolution) {
+                var height = parseInt(resolution.split("x")[1], 10) || 0;
+                var fps = (attrs.match(/FRAME-RATE=([\d.]+)/i) || [])[1];
+                quality = height ? (height + "p" + (fps && parseFloat(fps) >= 50 ? "60" : "")) : "";
+            }
+            if (!quality) {
+                var bandwidth = parseInt((attrs.match(/BANDWIDTH=(\d+)/i) || [])[1], 10) || 0;
+                quality = bandwidth ? (Math.round(bandwidth / 1000) + " kbps") : "자동";
+            }
+            var url = /^https?:\/\//i.test(uri) ? uri :
+                master.replace(/[^/]*$/, "") + uri;
+            if (!out.some(function (v) { return v.url === url; })) {
+                out.push({ url: url, originalUrl: url, quality: quality, headers: headers });
             }
         }
-        if (out.length && (parseInt(out[0].quality, 10) || 0) > 480) return { videos: out, note: "" };
-        return { videos: [], note: "HD가 사이트에서 보호됨: Stripchat 플레이어에서만 가능" };
+
+        out.sort(function (a, b) {
+            var qa = parseInt(a.quality, 10) || 0;
+            var qb = parseInt(b.quality, 10) || 0;
+            return qb - qa;
+        });
+        return out.length
+            ? { videos: out, note: "" }
+            : { videos: [], note: "마스터 재생목록에서 화질별 주소를 찾지 못함" };
     }
 
     adPlaylist(body, url) {
