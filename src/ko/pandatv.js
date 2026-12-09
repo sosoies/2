@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.8",
+        "version": "1.0.9",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -268,7 +268,8 @@ class DefaultExtension extends MProvider {
         this.client = new Client();
         this._cookie = "";
         this._loggedIn = false;
-        this.restoreSavedCookie();
+        // 설치 시점에는 설정이 아직 만들어지기 전이므로 여기서는 저장소를 읽지 않는다.
+        // 쿠키는 첫 요청 때(withCookie, fetchLives) 불러온다.
     }
 
     get supportsLatest() {
@@ -417,7 +418,8 @@ class DefaultExtension extends MProvider {
 
     // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
     getHeaders(url) {
-        return this.withCookie({ "User-Agent": UA });
+        // 설치 직후에도 호출되므로 저장소를 읽지 않는다.
+        return { "User-Agent": UA };
     }
 
     onTv() {
@@ -501,6 +503,8 @@ class DefaultExtension extends MProvider {
         var seen = {};
         var offset = 0;
         var total = 1;
+        var rawCount = 0;
+        var firstKeys = "";
         while (offset < total && offset < 2000) {
             var data;
             try {
@@ -543,6 +547,8 @@ class DefaultExtension extends MProvider {
             var page = data.page || {};
             if (page.total != null) total = page.total;
             if (!list.length) break;
+            rawCount += list.length;
+            if (!firstKeys && list[0] && typeof list[0] === "object") firstKeys = Object.keys(list[0]).join(",");
             for (var i = 0; i < list.length; i++) {
                 var id = list[i] && list[i].userId;
                 if (!id || seen[id]) continue;
@@ -551,7 +557,14 @@ class DefaultExtension extends MProvider {
             }
             offset += list.length;
         }
-        if (!out.length && endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
+        if (!out.length) {
+            var note = "[" + endpoint + "] 받은 항목 " + rawCount + "개" + (firstKeys ? ", 항목 키: " + firstKeys : "");
+            if (endpoint !== "/v1/live") {
+                this._diag = note;
+                return await this.fetchLives(sort, "/v1/live");
+            }
+            throw new Error("PandaTV 목록이 비어 있습니다. " + (this._diag ? this._diag + " / " : "") + note);
+        }
         // 사이트는 유료 «listUp» 방송을 시청자 수가 적어도 맨 위에 고정한다.
         // 인기순과 최신순은 실제 순서를 따르며, 해당 항목은 사라지지 않고 맨 뒤로 보낸다.
         var organic = [];
@@ -633,12 +646,24 @@ class DefaultExtension extends MProvider {
         });
     }
 
+    filteredNote(lives) {
+        var f = lives[0] || {};
+        return "서버가 준 방송 " + lives.length + "개가 모두 제외되었습니다 (첫 항목 type=" + String(f.type) +
+            ", isAdult=" + String(f.isAdult) + ", isPw=" + String(f.isPw) + ").";
+    }
+
     async getPopular(page) {
-        return this.page(this.openable(await this.fetchLives("user"), ""), page);
+        var lives = await this.fetchLives("user");
+        var list = this.openable(lives, "");
+        if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
+        return this.page(list, page);
     }
 
     async getLatestUpdates(page) {
-        return this.page(this.openable(await this.fetchLives("new"), ""), page);
+        var lives = await this.fetchLives("new");
+        var list = this.openable(lives, "");
+        if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
+        return this.page(list, page);
     }
 
     async channelResult(userId) {
