@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.12",
+        "version": "1.0.13",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -123,6 +123,57 @@ function cookieValue(cookie, name) {
         if (eq > 0 && token.substring(0, eq).trim() === name) return token.substring(eq + 1).trim();
     }
     return "";
+}
+
+// 응답의 Set-Cookie(여러 개가 쉼표로 이어져 올 수 있음)에서 «이름=값»만 모은다.
+// 삭제 지시(값이 비었거나 deleted, Max-Age=0)는 제외한다.
+function cookiesFromSetCookie(raw) {
+    var text = Array.isArray(raw) ? raw.join(", ") : String(raw || "");
+    if (!text) return "";
+    var items = text.split(/,(?=\s*[A-Za-z0-9_.\-%]+=)/);
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+        var attrs = items[i].split(";");
+        var nv = attrs[0].trim();
+        var eq = nv.indexOf("=");
+        if (eq <= 0) continue;
+        var name = nv.substring(0, eq).trim();
+        var val = nv.substring(eq + 1).trim();
+        var flat = items[i].toLowerCase().replace(/\s/g, "");
+        if (!val || val === "deleted" || /max-age=0(;|$)/.test(flat)) continue;
+        out.push(name + "=" + val);
+    }
+    return out.join("; ");
+}
+
+function cookieNames(cookie) {
+    return String(cookie || "").split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
+}
+
+// 로그인 응답 JSON에서 계정 번호(idx)로 보이는 숫자를 찾는다. 쿠키에 userLoginIdx가 없을 때만 사용.
+function findIdx(obj, depth) {
+    if (!obj || typeof obj !== "object" || depth > 3) return "";
+    var keys = Object.keys(obj);
+    for (var i = 0; i < keys.length; i++) {
+        if (/^(userLoginIdx|userIdx|memberIdx|memIdx|idx)$/i.test(keys[i]) && /^\d+$/.test(String(obj[keys[i]]))) return String(obj[keys[i]]);
+    }
+    for (var j = 0; j < keys.length; j++) {
+        if (obj[keys[j]] && typeof obj[keys[j]] === "object") {
+            var r = findIdx(obj[keys[j]], depth + 1);
+            if (r) return r;
+        }
+    }
+    return "";
+}
+
+// 응답 JSON의 항목 이름만 요약한다(값은 포함하지 않음).
+function keysSummary(obj) {
+    if (!obj || typeof obj !== "object") return "";
+    return Object.keys(obj).map(function (k) {
+        var v = obj[k];
+        if (v && typeof v === "object" && !Array.isArray(v)) return k + "{" + Object.keys(v).slice(0, 12).join(",") + "}";
+        return k;
+    }).join(",");
 }
 
 // 사이트의 API 요청에는 X-Device-Info 헤더가 붙는다:
@@ -381,7 +432,7 @@ class DefaultExtension extends MProvider {
     async openWebViewLogin(targetUrl) {
         var url = targetUrl || LOGIN_URL;
         if (typeof WebView === "undefined" || !WebView || typeof WebView.open !== "function") {
-            throw new Error("이 Mangayomi 앱에서는 웹뷰 로그인을 쓸 수 없습니다. 검색창에 «쿠키 » 다음에 PC 브라우저의 Cookie 값을 붙여 넣어 저장해 주세요.");
+            throw new Error("이 Mangayomi 앱에서는 웹뷰 로그인을 쓸 수 없습니다. 검색창에 «계정 아이디 비밀번호» 또는 «쿠키 » 다음에 Cookie 값을 입력해 저장해 주세요.");
         }
 
         var res = await WebView.open({
@@ -411,9 +462,81 @@ class DefaultExtension extends MProvider {
             if (this._cookie) return true;
         }
         this._cache = null;
+        if (this.hasCredentials()) {
+            await this.loginWithCredentials();
+            return true;
+        }
         var ok = await this.openWebViewLogin(LOGIN_URL);
         if (!ok) throw new Error(lockedMessage("login", nick));
         return true;
+    }
+
+    hasCredentials() {
+        return !!(this.readPreferenceValue("pandatv_id") && this.readPreferenceValue("pandatv_pw"));
+    }
+
+    // 사이트 로그인 요청(POST /v1/member/login: id, pw, idSave, recaptcha)과 같은 형태로 보낸다.
+    // 응답의 Set-Cookie를 세션으로 저장한다. 비밀번호는 어떤 메시지에도 넣지 않는다.
+    async loginWithCredentials() {
+        var id = String(this.readPreferenceValue("pandatv_id") || "");
+        var pw = String(this.readPreferenceValue("pandatv_pw") || "");
+        if (!id || !pw) throw new Error("저장된 계정이 없습니다. 검색창에 «계정 아이디 비밀번호»를 입력해 주세요.");
+        this._lastTry = Date.now();
+        var headers = {
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Origin": SITE,
+            "Referer": SITE + "/",
+            "User-Agent": UA,
+            "X-Device-Info": JSON.stringify({ t: "webPc", v: "1.0", ui: "0", ck: { sessKeyAsp: "" } }),
+        };
+        var res;
+        try {
+            res = await this.client.post(API + "/v1/member/login", headers, formBody({ id: id, pw: pw, idSave: "Y", recaptcha: "" }));
+        } catch (e) {
+            throw new Error("PandaTV 로그인 요청이 연결되지 않았습니다. 네트워크를 확인하고 다시 시도해 주세요.");
+        }
+        var status = res && res.statusCode ? res.statusCode : 0;
+        var data = null;
+        try { data = JSON.parse(String((res && res.body) || "")); } catch (e) { data = null; }
+        if (!data || typeof data !== "object") throw new Error("PandaTV 로그인 응답을 읽지 못했습니다 (HTTP " + status + ").");
+        var hdr = (res && res.headers) || {};
+        var cookie = cookiesFromSetCookie(hdr["set-cookie"] || hdr["Set-Cookie"] || "");
+        this._loginNote = [
+            "로그인 응답: HTTP " + status + ", result=" + String(data.result),
+            "받은 쿠키 이름: " + (cookieNames(cookie).join(", ") || "없음"),
+            "응답 항목: " + (keysSummary(data) || "없음"),
+        ];
+        if (data.result === false) {
+            var code = data.errorData && data.errorData.code ? " [" + data.errorData.code + "]" : "";
+            throw new Error("PandaTV 로그인 실패: " + (data.message ? String(data.message) : "알 수 없는 오류") + code);
+        }
+        if (!cookieValue(cookie, "sessKey")) {
+            throw new Error("로그인 응답에 sessKey 쿠키가 없습니다. " + this._loginNote.slice(1).join(" / "));
+        }
+        if (!cookieValue(cookie, "userLoginIdx")) {
+            var idx = findIdx(data, 0);
+            if (idx) cookie = mergeCookies(cookie, "userLoginIdx=" + idx);
+        }
+        this.setSessionCookie(cookie, true);
+        this.writePreferenceValue("pandatv_login_at", String(Date.now()));
+        this._loginError = "";
+        this._cache = null;
+        return true;
+    }
+
+    // 저장된 계정이 있으면, 세션이 없거나 6시간 넘었을 때 다시 로그인한다. 실패해도 10분간은 재시도하지 않는다.
+    async refreshSession() {
+        if (!this.hasCredentials()) return;
+        var at = parseInt(this.readPreferenceValue("pandatv_login_at") || "0", 10) || 0;
+        var stale = !this._cookie || Date.now() - at > 6 * 3600 * 1000;
+        if (!stale) return;
+        if (Date.now() - (this._lastTry || 0) < 600000) return;
+        try {
+            await this.loginWithCredentials();
+        } catch (e) {
+            this._loginError = String(e && e.message ? e.message : e);
+        }
     }
 
     // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
@@ -494,6 +617,8 @@ class DefaultExtension extends MProvider {
     // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
     async fetchLives(sort, path) {
         var endpoint = path || "/v1/live/index";
+        this.restoreSavedCookie();
+        await this.refreshSession();
         this.restoreSavedCookie();
         var key = sort || "user";
         var now = Date.now();
@@ -683,7 +808,7 @@ class DefaultExtension extends MProvider {
     }
 
     // 검색창에 «진단»을 입력하면 목록 상태를 카드로 보여 준다. 쿠키 값은 표시하지 않는다.
-    async diagResult() {
+    async diagResult(extraLines) {
         var lives = await this.fetchLives("user");
         var cookie = this._cookie || "";
         var names = cookie.split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
@@ -705,7 +830,7 @@ class DefaultExtension extends MProvider {
             var k = Object.keys(o);
             return k.length ? k.map(function (x) { return x + " " + o[x]; }).join(", ") : "없음";
         }
-        var lines = [
+        var lines = (extraLines || []).concat([
             "진단: 서버가 준 방송 " + lives.length + "개, 표시 가능 " + open + "개",
             "제외 사유: " + pairs(reasons),
             "19+ 표시(isAdult) " + adult + "개 / 성인 카테고리 " + adt + "개",
@@ -716,11 +841,37 @@ class DefaultExtension extends MProvider {
             "수동 쿠키 설정: " + (this.readUiPreference("pandatv_manual_cookie") ? "있음" : "없음") +
                 " / 저장된 로그인 세션: " + (this.readPreferenceValue("pandatv_session_cookie") ? "있음" : "없음") +
                 " / WebView.open: " + ((typeof WebView !== "undefined" && WebView && typeof WebView.open === "function") ? "사용 가능" : "사용 불가"),
-        ];
+            "계정 저장: " + (this.hasCredentials() ? "있음" : "없음") + " / 마지막 로그인: " + this.loginAgeText() +
+                (this._loginError ? " / 최근 자동 로그인 오류: " + this._loginError : ""),
+        ]);
         return {
             list: lines.map(function (line) { return { name: line, imageUrl: "", link: "/play/diag" }; }),
             hasNextPage: false,
         };
+    }
+
+    loginAgeText() {
+        var at = parseInt(this.readPreferenceValue("pandatv_login_at") || "0", 10) || 0;
+        if (!at) return "기록 없음";
+        var min = Math.max(0, Math.round((Date.now() - at) / 60000));
+        return min < 60 ? min + "분 전" : Math.round(min / 60) + "시간 전";
+    }
+
+    // 검색창에 «계정 아이디 비밀번호»를 입력하면 저장하고 바로 로그인한다. 계정 정보는 이 앱에만 저장된다.
+    async saveAccountResult(id, pw) {
+        this.writePreferenceValue("pandatv_id", id);
+        this.writePreferenceValue("pandatv_pw", pw);
+        if (!this.hasCredentials()) throw new Error("계정을 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        await this.loginWithCredentials();
+        return this.diagResult(this._loginNote);
+    }
+
+    deleteAccountResult() {
+        this.writePreferenceValue("pandatv_id", "");
+        this.writePreferenceValue("pandatv_pw", "");
+        this.writePreferenceValue("pandatv_login_at", "");
+        this.invalidateSession();
+        return { list: [{ name: "저장된 계정과 로그인 세션을 삭제했습니다.", imageUrl: "", link: "/play/diag" }], hasNextPage: false };
     }
 
     // 검색창에 «쿠키 이름=값; 이름=값…»을 입력하면 로그인 쿠키로 저장한다. 값은 화면에 표시하지 않는다.
@@ -739,6 +890,10 @@ class DefaultExtension extends MProvider {
 
     // 검색창에 «로그인»을 입력하면 웹뷰 로그인 창을 열고, 끝나면 상태를 보여 준다.
     async loginResult() {
+        if (this.hasCredentials()) {
+            await this.loginWithCredentials();
+            return this.diagResult(this._loginNote);
+        }
         await this.ensureLoggedIn("", true);
         return this.diagResult();
     }
@@ -749,6 +904,9 @@ class DefaultExtension extends MProvider {
         var cm = text.match(/^쿠키\s*[:：]?\s*([\s\S]+)$/);
         if (cm) return this.saveCookieResult(cm[1]);
         if (text === "로그인") return this.loginResult();
+        if (text === "계정삭제") return this.deleteAccountResult();
+        var am = text.match(/^계정\s+(\S+)\s+(\S+)$/);
+        if (am) return this.saveAccountResult(am[1], am[2]);
         var fromLink = userFrom(text);
         if (fromLink) return this.channelResult(fromLink);
         var sort = this.pick(filters, "정렬", "user");
