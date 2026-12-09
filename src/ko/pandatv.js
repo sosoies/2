@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.5",
+        "version": "1.0.4",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -253,20 +253,21 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    // 설정 화면(getSourcePreferences)에 선언한 값은 new SharedPreferences().get(key)로,
-    // 확장이 직접 저장하는 값은 getString/setString으로 읽고 쓴다. 두 저장소는 서로 다르다.
-    readUiPreference(key) {
-        try {
-            var v = new SharedPreferences().get(key);
-            return v ? String(v) : "";
-        } catch (e) {}
-        return "";
-    }
-
     readPreferenceValue(key) {
         try {
-            var v = new SharedPreferences().getString(key, "");
-            return v ? String(v) : "";
+            if (typeof SharedPreferences !== "undefined" && SharedPreferences && typeof SharedPreferences.getString === "function") {
+                return SharedPreferences.getString(key) || "";
+            }
+        } catch (e) {}
+        try {
+            if (typeof this.getPreference === "function") {
+                return this.getPreference(key) || "";
+            }
+        } catch (e) {}
+        try {
+            if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+                return localStorage.getItem(key) || "";
+            }
         } catch (e) {}
         return "";
     }
@@ -274,19 +275,26 @@ class DefaultExtension extends MProvider {
     writePreferenceValue(key, value) {
         var str = String(value || "");
         try {
-            new SharedPreferences().setString(key, str);
-            return true;
+            if (typeof SharedPreferences !== "undefined" && SharedPreferences && typeof SharedPreferences.setString === "function") {
+                SharedPreferences.setString(key, str);
+            }
         } catch (e) {}
-        return false;
+        try {
+            if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
+                localStorage.setItem(key, str);
+            }
+        } catch (e) {}
     }
 
     restoreSavedCookie() {
+        var manual = String(this.readPreferenceValue("pandatv_manual_cookie") || "").trim();
         var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
-        var manual = String(this.readUiPreference("pandatv_manual_cookie") || "").trim();
-        // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
-        this._cookie = mergeCookies(saved || manual);
-        this._loggedIn = false;
-        return this._cookie;
+        // 새 웹뷰 세션을 저장한 뒤에는 예전 수동 쿠키가 새 세션을 덮지 않도록
+        // 저장된 세션을 우선한다.
+        var merged = mergeCookies(manual, saved);
+        this._cookie = merged;
+        this._loggedIn = false; // 쿠키가 존재한다는 사실만으로 서버 로그인 상태를 단정하지 않는다.
+        return merged;
     }
 
     setSessionCookie(cookieStr, persist) {
@@ -377,6 +385,8 @@ class DefaultExtension extends MProvider {
         }
 
         this.setSessionCookie(freshCookie, true);
+        // 사용자가 입력한 과거 수동 쿠키가 새 로그인 세션을 오염시키지 않게 비운다.
+        this.writePreferenceValue("pandatv_manual_cookie", "");
         this.restoreSavedCookie();
         this._cache = null;
         return true;
@@ -387,7 +397,7 @@ class DefaultExtension extends MProvider {
             this.restoreSavedCookie();
             if (this._cookie) return true;
         }
-        this._cache = null;
+        this.invalidateSession();
         var ok = await this.openWebViewLogin(LOGIN_URL);
         if (!ok) throw new Error(lockedMessage("login", nick));
         return true;
