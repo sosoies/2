@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.13",
+        "version": "1.0.14",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -303,11 +303,10 @@ function cardOf(item) {
     var viewers = item.user == null ? "0" : String(item.user);
     var bits = [title, nick, viewers + "명 시청 중", categoryName(item.category)];
     if (item.liveType === "rec" || item.onAirType === "rec") bits.push("녹화방송");
-    if (item.isAdult === true) bits.push("19+");
     var reason = lockedReason(item);
     if (reason) bits.push("열 수 없음 (" + reason + ")");
     return {
-        name: bits.filter(function (x) { return x; }).join(" · "),
+        name: (item.isAdult === true ? "[19+] " : "") + bits.filter(function (x) { return x; }).join(" · "),
         imageUrl: item.ivsThumbnail || item.thumbUrl || item.userImg || "",
         link: "/play/" + item.userId,
     };
@@ -1016,8 +1015,9 @@ class DefaultExtension extends MProvider {
         var image = media.ivsThumbnail || media.thumbUrl || room.info.thumbUrl || "";
         var chapter = { name: chapterName, url: "/play/" + userId };
         if (image) chapter.thumbnailUrl = image;
+        var adultRoom = media.isAdult === true || !!(room.known && room.known.isAdult === true);
         return {
-            name: room.title || room.nick,
+            name: (adultRoom ? "[19+] " : "") + (room.title || room.nick),
             imageUrl: image,
             link: "/play/" + userId,
             description: lines.join("\n\n"),
