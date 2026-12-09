@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.31",
+        "version": "1.3.44",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.31";
+const VERSION = "1.3.44";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -139,9 +139,38 @@ const STATUS_TEXT = {
 class DefaultExtension extends MProvider {
     constructor() {
         super();
-        this.client = new Client();
+        // 설정에 붙여넣은 Stripchat 쿠키를 stripchat.com 요청에 자동으로 추가하는 클라이언트.
+        var rawClient = new Client();
+        var selfRef = this;
+        this.client = {
+            get: function (url, headers) {
+                return rawClient.get(url, selfRef.withCookie(url, headers));
+            },
+        };
         // 목록에서 확인된 모델: 상세 화면과 영상 재생 시 여기서 다시 찾음.
         this.seen = {};
+    }
+
+    userCookie() {
+        try {
+            var raw = String(new SharedPreferences().get("cookie") || "");
+            return raw.replace(/^\s*cookie\s*:\s*/i, "").replace(/[\r\n]+/g, " ").trim();
+        } catch (e) {
+            return "";
+        }
+    }
+
+    withCookie(url, headers) {
+        var cookie = this.userCookie();
+        if (!cookie || !/^https?:\/\/([^\/]+\.)?stripchat\.com(\/|$)/i.test(String(url || ""))) return headers;
+        var out = {};
+        var has = false;
+        Object.keys(headers || {}).forEach(function (k) {
+            if (String(k).toLowerCase() === "cookie") has = true;
+            out[k] = headers[k];
+        });
+        if (!has) out["Cookie"] = cookie;
+        return out;
     }
 
     getHeaders(url) {
@@ -245,6 +274,81 @@ class DefaultExtension extends MProvider {
         return best >= 720;
     }
 
+    // 설정의 «720p 이상 방송만 표시» 값. 기본은 꺼짐(전체 표시).
+    hdOnly() {
+        try {
+            return !!new SharedPreferences().get("hd_only");
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // 목록용 필터: 공개 방송 중인지와 성별만 확인한다.
+    // front API 모델에는 stream.url이 없는 경우가 많고, 재생 시 getVideoList가
+    // 모델 ID로 영상 주소를 다시 조회하므로 목록 단계에서 stream.url을 요구하지 않는다.
+    listable(list, gender) {
+        var self = this;
+        var ok = list.filter(function (m) { return self.isPublicLive(m); });
+        if (gender === "girls") {
+            var girls = ok.filter(function (m) { return !m.gender || m.gender === "female"; });
+            if (girls.length >= 10) ok = girls;
+        }
+        return ok;
+    }
+
+    qScore(label) {
+        var m = String(label || "").match(/^(\d+)p(\d+)?/i);
+        return m ? parseInt(m[1], 10) * 1000 + (m[2] ? parseInt(m[2], 10) : 0) : 0;
+    }
+
+    bestHeight(list) {
+        var best = 0;
+        (list || []).forEach(function (v) {
+            var m = String(v.quality || "").match(/^(\d+)p/i);
+            var h = m ? parseInt(m[1], 10) : 0;
+            if (h > best) best = h;
+        });
+        return best;
+    }
+
+    // 마스터 재생목록에서 화질별 variant 주소를 읽는다.
+    parseMaster(body, master, headers) {
+        var lines = body.split(/\r?\n/);
+        var out = [];
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line.indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+            var attrs = line;
+            var uri = "";
+            for (var j = i + 1; j < lines.length; j++) {
+                var candidate = lines[j].trim();
+                if (!candidate) continue;
+                if (candidate.charAt(0) === "#") continue;
+                uri = candidate;
+                i = j;
+                break;
+            }
+            if (!uri) continue;
+            var resolution = (attrs.match(/RESOLUTION=(\d+x\d+)/i) || [])[1] || "";
+            var nameMatch = (uri.match(/(?:^|[_/])(\d{3,4}p\d{0,3})(?:[_./?]|$)/i) || [])[1] || "";
+            var quality = nameMatch;
+            if (!quality && resolution) {
+                var height = parseInt(resolution.split("x")[1], 10) || 0;
+                var fps = (attrs.match(/FRAME-RATE=([\d.]+)/i) || [])[1];
+                quality = height ? (height + "p" + (fps && parseFloat(fps) >= 50 ? "60" : "")) : "";
+            }
+            if (!quality) {
+                var bandwidth = parseInt((attrs.match(/BANDWIDTH=(\d+)/i) || [])[1], 10) || 0;
+                quality = bandwidth ? (Math.round(bandwidth / 1000) + " kbps") : "자동";
+            }
+            var url = /^https?:\/\//i.test(uri) ? uri : master.replace(/[^/]*$/, "") + uri;
+            if (!out.some(function (v) { return v.url === url; })) {
+                out.push({ url: url, originalUrl: url, quality: quality, headers: headers });
+            }
+        }
+        return out;
+    }
+
     withStream(m) {
         if (m && m.hlsPlaylist && (!m.stream || !m.stream.url)) m.stream = { url: m.hlsPlaylist };
         return m;
@@ -279,7 +383,7 @@ class DefaultExtension extends MProvider {
         var country = opts && opts.country;
         var category = opts && opts.category;
         if (country) {
-            if (!TAG_IDS[country]) return null;
+            if (!TAG_IDS[country]) { this._frontNote = "국가 태그 ID 없음"; return null; }
             tags.push(TAG_IDS[country]);
         }
         if (category) {
@@ -293,7 +397,11 @@ class DefaultExtension extends MProvider {
         if (tags.length) path += "&filterGroupTags=" + encodeURIComponent(JSON.stringify(tags.map(function (id) { return [id]; })));
         if (sort && sort !== "viewersCount") path += "&sortBy=" + encodeURIComponent(sort);
         var res = await this.apiFirst(path, "/");
-        if (!res.data || !res.data.models) return null;
+        if (!res.data || !res.data.models) {
+            this._frontNote = "front API HTTP " + res.status + (res.data ? " (models 없음)" : " (JSON 아님: " + String(res.body || "").slice(0, 40).replace(/\s+/g, " ") + ")");
+            return null;
+        }
+        this._frontNote = "";
         var total = res.data.filteredCount || res.data.totalCount || 0;
         return { raw: res.data.models, more: offset + res.data.models.length < total && res.data.models.length >= PER_PAGE };
     }
@@ -301,7 +409,9 @@ class DefaultExtension extends MProvider {
     async fillFront(page, opts, sort) {
         var key = [opts && opts.gender, opts && opts.category, opts && opts.country, opts && opts.isNew, sort].join("|");
         if (!this._buckets) this._buckets = {};
-        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
+        // 1페이지(새로고침)에서는 캐시를 버려 이전 실패(빈 결과)가 계속 남지 않게 한다.
+        if (page === 1) delete this._buckets[key];
+        if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false, stats: { raw: 0, hd: 0, live: 0 } };
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
         var guard = 0;
@@ -329,12 +439,16 @@ class DefaultExtension extends MProvider {
             bucket.items.forEach(function (m) { seen[m.id || m.username] = 1; });
             var self = this;
             var hd = [];
+            var hdOnly = this.hdOnly();
             batch.raw.forEach(function (m) {
-                if (!self.offersHd(m)) return;
+                bucket.stats.raw++;
+                if (hdOnly && !self.offersHd(m)) { bucket.stats.hd++; return; }
                 self.withStream(m);
+                if (!self.isPublicLive(m)) { bucket.stats.live++; return; }
                 hd.push(m);
             });
-            this.watchable(hd, (opts && opts.gender) || "", (opts && opts.country) || "").forEach(function (m) {
+            this._lastStats = bucket.stats;
+            this.listable(hd, (opts && opts.gender) || "").forEach(function (m) {
                 var id = m.id || m.username;
                 if (seen[id]) return;
                 seen[id] = 1;
@@ -494,6 +608,7 @@ class DefaultExtension extends MProvider {
         var session = await this.ensureSession();
         var key = "recommended";
         if (!this._buckets) this._buckets = {};
+        if (page === 1) delete this._buckets[key];
         if (!this._buckets[key]) this._buckets[key] = { items: [], api: 0, more: true, miss: false };
         var bucket = this._buckets[key];
         var need = page * PER_PAGE;
@@ -559,11 +674,33 @@ class DefaultExtension extends MProvider {
             sort: this.pick(filters, "정렬", "stripRanking"),
         };
         if (!text) {
-            var listed = await this.fillFront(page, opts, opts.sort).catch(function () { return null; });
-            if (listed && (listed.list.length || opts.country)) return this.withDiag(listed, page);
+            var selfRef = this;
+            this._frontNote = "";
+            this._lastStats = null;
+            var listed = await this.fillFront(page, opts, opts.sort).catch(function (e) {
+                selfRef._frontNote = "예외: " + String((e && e.message) || e).slice(0, 60);
+                return null;
+            });
+            if (listed && listed.list.length) return this.withDiag(listed, page);
+            if (opts.country) {
+                if (page > 1 && listed) return { list: [], hasNextPage: false };
+                // front API 결과가 비면 파트너 API(tag=girls/<국가>)로 시도한다.
+                // 파트너 API가 국가 태그를 무시해 전체 목록을 돌려주는 경우는 걸러낸다.
+                var viaApi = await this.page(page, opts).catch(function () { return null; });
+                if (viaApi && viaApi.list.length) {
+                    var plain = await this.page(page, { gender: opts.gender, sort: opts.sort }).catch(function () { return null; });
+                    var same = plain && plain.list.length && viaApi.list.slice(0, 5).every(function (c, i) {
+                        return plain.list[i] && plain.list[i].link === c.link;
+                    });
+                    if (!same) return this.withDiag(viaApi, page);
+                }
+                var st = this._lastStats;
+                throw new Error(this.diagText(this._session, "국가 필터") + " «" + opts.country + "» 결과가 비어 있습니다. "
+                    + (this._frontNote ? this._frontNote + ". " : "")
+                    + (st ? "front 조회 " + st.raw + "개 중 HD제외 " + st.hd + ", 비방송 " + st.live + ". " : "")
+                    + "다시 시도해도 같으면 이 메시지를 알려주세요.");
+            }
             // front API가 실패한 경우 기존 동작으로 복귀한다.
-            // 국가 필터도 기존 경로를 유지해 다른 필터의 조회 방식에 영향을 주지 않는다.
-            if (opts.country) return this.withDiag({ list: [], hasNextPage: false }, page);
             return this.withDiag(await this.page(page, opts), page);
         }
         if (page > 1) return { list: [], hasNextPage: false };
@@ -1309,6 +1446,7 @@ class DefaultExtension extends MProvider {
                 earlyNote = early.note;
                 if (early.videos.length) return early.videos;
             } catch (e) {}
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.44) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
             var direct = await this.streamById(hid);
             if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("라이브", earlyNote), headers: earlyHeaders }];
         }
@@ -1329,6 +1467,7 @@ class DefaultExtension extends MProvider {
                 out = [];
                 note = "방 프리셋 정보를 읽지 못함";
             }
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.44) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
         }
         if (!out.length) {
             var urls = m.stream.urls || {};
@@ -1439,82 +1578,170 @@ class DefaultExtension extends MProvider {
     }
 
     async publicVideos(id, name, headers, gender) {
+        this._adDiag = "";
         // 실제 방송 API에서 streamName과 HLS 서버를 가져온다.
         // 모델 ID를 스트림 ID로 오인해 만든 URL은 사용하지 않는다.
         // Stripchat에서 username 기반 cam API가 변경되어 모델 ID 기반 endpoint를 사용한다.
         // id는 모델 목록/프로필 조회에서 전달되는 실제 model ID다.
-        var camRes = await this.apiFirst(
+        // cam API: username 기반과 모델 ID 기반 엔드포인트를 모두 시도한다.
+        var cam = null;
+        var camDiag = [];
+        var camAny = null;
+        var camPaths = [
+            "/api/front/v2/models/username/" + encodeURIComponent(name) + "/cam",
             "/api/front/v2/models/" + encodeURIComponent(String(id)) + "/cam",
-            "/" + encodeURIComponent(name)
-        );
-        var cam = camRes && camRes.data && camRes.data.cam;
-        var streamName = cam && cam.streamName;
-        var viewServers = cam && cam.viewServers;
-        var server = viewServers && viewServers["flashphoner-hls"];
-        if (!streamName || !server) {
-            return { videos: [], note: "방송별 HLS 서버 정보를 가져오지 못함" };
-        }
-
-        var master = "https://b-" + server + ".doppiocdn.com/hls/" +
-            streamName + "/master_" + streamName + ".m3u8";
-        var res;
-        try {
-            res = await this.client.get(master, headers);
-        } catch (e) {
-            return { videos: [], note: "고화질 마스터 재생목록을 가져오지 못함" };
-        }
-        var body = String((res && res.body) || "");
-        if (!body || body.indexOf("#EXTM3U") === -1) {
-            return { videos: [], note: "고화질 마스터 재생목록 응답이 올바르지 않음" };
-        }
-
-        // 마스터 플레이리스트의 실제 variant URL과 해상도를 그대로 사용한다.
-        // playable() 사전검사는 MOUFLON 방식의 방송을 잘못 탈락시킬 수 있어
-        // 여기서는 호출하지 않는다. 재생목록/재생 URL 생성 함수는 변경하지 않는다.
-        var lines = body.split(/\r?\n/);
-        var out = [];
-        for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (line.indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
-            var attrs = line;
-            var uri = "";
-            for (var j = i + 1; j < lines.length; j++) {
-                var candidate = lines[j].trim();
-                if (!candidate) continue;
-                if (candidate.charAt(0) === "#") continue;
-                uri = candidate;
-                i = j;
-                break;
-            }
-            if (!uri) continue;
-
-            var resolution = (attrs.match(/RESOLUTION=(\d+x\d+)/i) || [])[1] || "";
-            var nameMatch = (uri.match(/(?:^|[_/])(\d{3,4}p\d{0,3})(?:[_./?]|$)/i) || [])[1] || "";
-            var quality = nameMatch;
-            if (!quality && resolution) {
-                var height = parseInt(resolution.split("x")[1], 10) || 0;
-                var fps = (attrs.match(/FRAME-RATE=([\d.]+)/i) || [])[1];
-                quality = height ? (height + "p" + (fps && parseFloat(fps) >= 50 ? "60" : "")) : "";
-            }
-            if (!quality) {
-                var bandwidth = parseInt((attrs.match(/BANDWIDTH=(\d+)/i) || [])[1], 10) || 0;
-                quality = bandwidth ? (Math.round(bandwidth / 1000) + " kbps") : "자동";
-            }
-            var url = /^https?:\/\//i.test(uri) ? uri :
-                master.replace(/[^/]*$/, "") + uri;
-            if (!out.some(function (v) { return v.url === url; })) {
-                out.push({ url: url, originalUrl: url, quality: quality, headers: headers });
+        ];
+        for (var cp = 0; cp < camPaths.length && !cam; cp++) {
+            try {
+                var camRes = await this.apiFirst(camPaths[cp], "/" + encodeURIComponent(name));
+                if (camRes && camRes.data && camRes.data.cam && !camAny) camAny = camRes.data.cam;
+                if (camRes && camRes.data && camRes.data.cam && camRes.data.cam.streamName) cam = camRes.data.cam;
+                else {
+                    var tag = "cam" + (cp + 1) + " ";
+                    camDiag.push(tag + "HTTP " + (camRes ? camRes.status : "?"));
+                    if (camRes && camRes.data) {
+                        camDiag.push(tag + "키 " + Object.keys(camRes.data).slice(0, 5).join(","));
+                        if (camRes.data.cam) this.briefChunks(camRes.data.cam, tag + "cam ").forEach(function (t) { camDiag.push(t); });
+                    } else if (camRes) {
+                        camDiag.push(tag + String(camRes.body || "").replace(/\s+/g, " ").slice(0, 32));
+                    }
+                }
+            } catch (e) {
+                camDiag.push("cam" + (cp + 1) + " 예외");
             }
         }
+        // cam API가 모두 실패해도 streamName은 모델 ID와 같은 경우가 대부분이므로 ID로 대체한다.
+        var streamName = (cam && cam.streamName) || String(id);
+        var cc = cam || camAny;
+        var viewServers = cc && cc.viewServers;
+        var server = viewServers && (viewServers["flashphoner-hls"] || viewServers.hls);
 
-        out.sort(function (a, b) {
-            var qa = parseInt(a.quality, 10) || 0;
-            var qb = parseInt(b.quality, 10) || 0;
-            return qb - qa;
+        // 마스터 재생목록 후보를 순서대로 시도하고 화질별 variant를 병합한다.
+        // (_auto 마스터에는 720p60 이상의 상위 화질이 함께 들어 있는 경우가 많다.)
+        var sn = streamName;
+        var candidates = [
+            "https://edge-hls.doppiocdn.com/hls/" + sn + "/master/" + sn + "_auto.m3u8",
+            "https://edge-hls.saawsedge.com/hls/" + sn + "/master/" + sn + "_auto.m3u8",
+        ];
+        if (server) {
+            candidates.push("https://b-" + server + ".doppiocdn.com/hls/" + sn + "/master/" + sn + "_auto.m3u8");
+            candidates.push("https://b-" + server + ".doppiocdn.com/hls/" + sn + "/master_" + sn + ".m3u8");
+        }
+        // 서버(후보)마다 마스터를 읽고, 광고/VOD가 아닌 화질만 골라 병합한다.
+        // 일부 서버는 광고 클립(12초 VOD)을 화질 자리에 넣어 보내므로 서버별로 따로 검사한다.
+        var merged = [];
+        var okHosts = 0;
+        var diags = [];
+        var droppedAny = false;
+        for (var c = 0; c < candidates.length; c++) {
+            var res;
+            try {
+                res = await this.client.get(candidates[c], headers);
+            } catch (e) {
+                continue;
+            }
+            var body = String((res && res.body) || "");
+            if (!body || body.indexOf("#EXTM3U") === -1) continue;
+            var found = this.parseMaster(body, candidates[c], headers);
+            if (!found.length) continue;
+            okHosts++;
+            var chk = await this.dropAdVariants(found, headers);
+            if (!chk.list.length) {
+                diags.push(String(candidates[c]).replace(/^https:\/\//, "").slice(0, 70) + "\n" + chk.note);
+                continue;
+            }
+            if (chk.note) droppedAny = true;
+            chk.list.forEach(function (v) {
+                if (!merged.some(function (x) { return x.quality === v.quality; })) merged.push(v);
+            });
+            if (this.bestHeight(merged) >= 1080) break;
+        }
+        var self = this;
+        merged.sort(function (a, b) { return self.qScore(b.quality) - self.qScore(a.quality); });
+        if (!merged.length) {
+            if (diags.length) {
+                this._adDiag = diags.slice(0, 2).join("\n\n");
+                return { videos: [], note: "전 화질이 광고/VOD로 판정됨" };
+            }
+            return { videos: [], note: "마스터 재생목록 " + candidates.length + "곳 모두 실패" };
+        }
+        var adNote = droppedAny ? "광고 화질 제외" : "";
+        var best = this.bestHeight(merged);
+        var note = best < 720 ? (cam ? "" : "cam API 실패, ID로 대체, ") + "마스터 " + okHosts + "/" + candidates.length + "곳 응답, 최대 " + best + "p" : "";
+        if (adNote) note = note ? note + ", " + adNote : adNote;
+        if (note) merged[0].quality = this.withNote(merged[0].quality, note);
+        // 진단: 서버 정보(cam API)가 실패하면 원인을 화질 목록 끝에 짧게 표시한다(재생 주소는 가장 낮은 화질과 동일).
+        if (!cam && camDiag.length) {
+            var tail = merged[merged.length - 1];
+            camDiag.forEach(function (t, di) {
+                // 같은 주소는 앱이 합칠 수 있어, 영향 없는 #조각을 붙여 서로 다른 항목으로 만든다.
+                var du = tail.url + (tail.url.indexOf("#") === -1 ? "#" : "&") + "diag" + di;
+                merged.push({ url: du, originalUrl: du, quality: "진단 " + t.slice(0, 34), headers: headers });
+            });
+        }
+        return { videos: merged, note: note };
+    }
+
+    // 진단용: 객체의 값을 «키=값» 형태로 짧게 나눠 요약한다.
+    briefChunks(obj, prefix) {
+        var parts = [];
+        Object.keys(obj || {}).forEach(function (k) {
+            var v = obj[k];
+            if (v && typeof v === "object") parts.push(k + "{" + Object.keys(v).slice(0, 3).join(",") + "}");
+            else parts.push(k + "=" + String(v).slice(0, 14));
         });
-        return out.length
-            ? { videos: out, note: "" }
-            : { videos: [], note: "마스터 재생목록에서 화질별 주소를 찾지 못함" };
+        var out = [];
+        var cur = "";
+        parts.forEach(function (p) {
+            if ((cur ? cur + " " + p : p).length > 24) {
+                if (cur) out.push(prefix + cur);
+                cur = p;
+            } else cur = cur ? cur + " " + p : p;
+        });
+        if (cur) out.push(prefix + cur);
+        return out.slice(0, 8);
+    }
+
+    async dropAdVariants(list, headers) {
+        var self = this;
+        var checks = await Promise.all(list.map(function (v) {
+            return self.client.get(v.url, headers).then(function (res) {
+                var body = String((res && res.body) || "");
+                if (body.indexOf("#EXTM3U") === -1) return { v: v, ad: false, info: "" };
+                var segs = body.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== "#"; });
+                var end = body.indexOf("#EXT-X-ENDLIST") !== -1;
+                var vod = /PLAYLIST-TYPE:\s*VOD/i.test(body);
+                var cpa = /\/cpa\//i.test(v.url + "\n" + body);
+                var dur = (body.match(/#EXTINF:([\d.]+)/) || [])[1] || "";
+                var info = "seg" + segs.length + (end ? " END" : "") + (vod ? " VOD" : "") + (cpa ? " cpa" : "") + (dur ? " " + dur + "s" : "");
+                var sample = body.split(/\r?\n/).slice(0, 9).join(" | ").slice(0, 420);
+                return { v: v, ad: end || vod || cpa || segs.length <= 1, info: info, sample: sample };
+            }).catch(function () { return { v: v, ad: false, info: "조회 실패", sample: "" }; });
+        }));
+        var keep = checks.filter(function (c) { return !c.ad; }).map(function (c) { return c.v; });
+        var dropped = checks.filter(function (c) { return c.ad; });
+        if (!keep.length) return { list: [], note: checks.map(function (c, i) { return c.v.quality + " [" + c.info + "]" + (i === 0 ? " " + c.sample : ""); }).join("\n") };
+        return { list: keep, note: dropped.length ? dropped.map(function (c) { return c.v.quality + " 제외(" + c.info + ")"; }).join(", ") : "" };
+    }
+
+    // 진단용: 선택된 최상위 화질 재생목록의 구조를 요약한다(화질 이름 뒤에 표시).
+    async playlistProbe(url, headers) {
+        try {
+            var res = await this.client.get(url, headers);
+            var body = String((res && res.body) || "");
+            if (body.indexOf("#EXTM3U") === -1) return "재생목록 HTTP " + (res && res.statusCode);
+            var lines = body.split(/\r?\n/);
+            var segs = lines.filter(function (l) { return l && l.charAt(0) !== "#"; });
+            var media = segs.filter(function (l) { return /media\.mp4/i.test(l); }).length;
+            var cnt = function (re) { return (body.match(re) || []).length; };
+            var psch = (body.match(/#EXT-X-MOUFLON:PSCH:([^:\s]+)/) || [])[1] || "-";
+            var durs = (body.match(/#EXTINF:([\d.]+)/g) || []).slice(0, 3).map(function (x) { return x.replace("#EXTINF:", ""); }).join("/");
+            return "seg" + segs.length + " media.mp4=" + media + " URI=" + cnt(/#EXT-X-MOUFLON:URI/g) + " FILE=" + cnt(/#EXT-X-MOUFLON:FILE/g)
+                + " ADV=" + cnt(/MOUFLON-ADVERT/gi) + " PSCH=" + psch + " VOD=" + (/PLAYLIST-TYPE:\s*VOD/i.test(body) ? 1 : 0)
+                + " END=" + (body.indexOf("#EXT-X-ENDLIST") !== -1 ? 1 : 0) + " dur=" + durs;
+        } catch (e) {
+            return "재생목록 조회 실패";
+        }
     }
 
     adPlaylist(body, url) {
@@ -1590,6 +1817,26 @@ class DefaultExtension extends MProvider {
     }
 
     getSourcePreferences() {
-        return [];
+        return [
+            {
+                key: "cookie",
+                editTextPreference: {
+                    title: "Stripchat 쿠키 (고화질/로그인용)",
+                    summary: "웹뷰 로그인이 전달되지 않을 때, 로그인된 브라우저의 Cookie 값을 붙여넣습니다. 비밀번호와 같은 민감 정보이니 다른 사람에게 공유하지 마세요.",
+                    value: "",
+                    dialogTitle: "Cookie 값",
+                    dialogMessage: "PC 브라우저에서 stripchat.com에 로그인한 뒤, 개발자도구 > 네트워크 > stripchat.com 요청 > 요청 헤더의 Cookie 값을 통째로 붙여넣으세요.",
+                    text: "",
+                },
+            },
+            {
+                key: "hd_only",
+                switchPreferenceCompat: {
+                    title: "720p 이상 방송만 표시",
+                    summary: "켜면 방 프리셋에 720p 이상이 없는 방송을 목록에서 숨깁니다. 꺼두면 전체가 표시됩니다.",
+                    value: false,
+                },
+            },
+        ];
     }
 }
