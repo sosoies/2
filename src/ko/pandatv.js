@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.6",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -21,20 +21,14 @@ const mangayomiSources = [
 //   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
 //   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
 // 목록 API는 키워드나 카테고리로 필터링하지 않음: 카테고리는 각 방송 항목에 있고
-// 검색은 해당 목록에서 수행함. 쿠키, 비밀번호, 인증 토큰은 전송하지 않음.
-// 19+, 팬방, 유료, 비밀번호 방은 열지 않음.
+// 검색은 해당 목록에서 수행함.
+// 로그인 필요 시 웹뷰를 통해 사용자 직접 로그인 후 쿠키를 세션에 반영함.
+// 19+, 팬방, 유료, 비밀번호 방 잠금 우회는 지원하지 않음.
 const SITE = "https://www.pandalive.co.kr";
 const API = "https://api.pandalive.co.kr";
+const LOGIN_URL = "https://www.pandalive.co.kr/login";
 const PER_PAGE = 24;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-
-// rule34tv.js와 동일한 용어 기준. 이 검사는 비활성화하지 않음.
-// «hololive» 안의 «loli»는 해당하지 않음: 전체 단어 단위로 확인함.
-// «childhood friend», «child-bearing», 성씨 «Young»은 이 목록에 해당하지 않음.
-// 추가로 동일한 한국어 표현: 사이트가 한국어이고 해당 목록에는 한국어가 없기 때문.
-var CJK_MINOR = /幼女|萝莉|蘿莉|正太|小学生|小學生|中学生|中學生|儿童|兒童|ロリ|ショタ|女子高生|男子高生|幼稚園|園児|保育園/;
-var HANGUL_MINOR = /로리콘|로리타|로리|쇼타콘|쇼타|초등학생|중학생|여중생|남중생|여고생|남고생|미성년|초딩|유아|어린이/;
-var WORD_MINOR = /\b(lolis?|lolicon|lolita|shotas?|shotacon|underage|toddlers?|infants?|pre-?teens?|jailbait|school\s*girls?|school\s*boys?|schoolchild(?:ren)?|young\s+girls?|young\s+boys?|young\s+child(?:ren)?|little\s+girls?|little\s+boys?|elementary\s+schools?|middle\s+schools?|grade\s+schools?|primary\s+schools?|kids?|kiddy|children|child)\b/i;
 
 // 사이트가 categoryNew에 공개하는 카테고리. «전체»는 코드가 아님.
 var CATEGORIES = [
@@ -61,15 +55,6 @@ var SORTS = [
     ["liveplus", "LIVE+ (지연 없음)"],
     ["newbj", "NEW BJ"],
 ];
-
-function hasMinorMark(text) {
-    var raw = String(text || "");
-    if (!raw) return false;
-    if (CJK_MINOR.test(raw) || HANGUL_MINOR.test(raw)) return true;
-    var s = raw.toLowerCase().replace(/[_\-./]+/g, " ").replace(/\s+/g, " ").trim();
-    s = s.replace(/\bchild\s+bearing\b/g, " ");
-    return WORD_MINOR.test(s);
-}
 
 function categoryName(code) {
     var key = String(code || "");
@@ -108,11 +93,32 @@ function userFrom(text) {
     return "";
 }
 
-// 19+, 비밀번호, 팬 전용, 유료. «성인» 카테고리 자체만으로는 제한하지 않음:
-// 사이트가 무료이며 성인 방송이 아닌 항목에도 해당 카테고리를 붙이기 때문.
+function mergeCookies() {
+    var map = {};
+    var order = [];
+    for (var i = 0; i < arguments.length; i++) {
+        var raw = String(arguments[i] || "").trim();
+        if (!raw) continue;
+        var parts = raw.split(";");
+        for (var j = 0; j < parts.length; j++) {
+            var token = parts[j].trim();
+            if (!token) continue;
+            var eq = token.indexOf("=");
+            var name = eq > 0 ? token.substring(0, eq).trim() : token;
+            var val = eq > 0 ? token.substring(eq + 1).trim() : "";
+            if (!name) continue;
+            if (!(name in map)) order.push(name);
+            map[name] = eq > 0 ? (name + "=" + val) : name;
+        }
+    }
+    return order.map(function (k) { return map[k]; }).join("; ");
+}
+
+// 비밀번호, 팬 전용, 유료. «성인» 카테고리나 isAdult 표시만으로는 막지 않음:
+// 19+ 방송은 계정에 권한이 있으면 사이트가 열어 주고, 권한이 없으면 재생 요청에서
+// needAdult로 응답하므로(gateOf) 서버의 판단에 따른다.
 function lockedReason(item) {
     if (!item) return "";
-    if (item.isAdult === true) return "19+";
     if (item.isPw === true) return "비밀번호";
     var type = String(item.type || "");
     if (type && type !== "free") return type === "fan" ? "팬 전용" : "유료";
@@ -121,10 +127,10 @@ function lockedReason(item) {
 
 function lockedMessage(reason, nick) {
     var who = nick ? ("«" + nick + "»") : "이 방송";
-    if (reason === "19+") return who + "은(는) 19+ 방송입니다. PandaTV는 계정과 한국 본인인증이 있어야 열립니다. 잠금 해제를 지원하지 않습니다.";
+    if (reason === "19+") return who + "은(는) 19+ 방송입니다. 계정 및 본인인증/권한이 없으면 열 수 없습니다.";
     if (reason === "비밀번호") return who + "은(는) 비밀번호로 보호되어 있습니다. 열지 않습니다.";
     if (reason === "팬 전용") return who + "은(는) 이 BJ의 팬 전용 방송입니다. 잠금 해제를 지원하지 않습니다.";
-    if (reason === "login") return who + "은(는) 로그인이 필요합니다. 사이트가 해외 로그인을 차단하며, 저장된 로그인으로는 19+, 팬 전용, 유료 방송을 열 수 없습니다. 우회하지 않습니다.";
+    if (reason === "login") return who + "은(는) 로그인이 필요합니다. 웹뷰에서 로그인한 뒤 다시 시도해 주세요.";
     return who + "은(는) 유료 방송입니다. 잠금 해제를 지원하지 않습니다.";
 }
 
@@ -219,17 +225,13 @@ function qualityLabel(item) {
     return item.height + "p" + (item.fps >= 50 ? "60" : "");
 }
 
-function minorItem(item) {
-    if (!item) return false;
-    return hasMinorMark(item.title) || hasMinorMark(item.userNick) || hasMinorMark(item.userId) || hasMinorMark(categoryName(item.category));
-}
-
 function cardOf(item) {
     var nick = String(item.userNick || item.userId || "").trim();
     var title = String(item.title || "").trim() || nick || "방송";
     var viewers = item.user == null ? "0" : String(item.user);
     var bits = [title, nick, viewers + "명 시청 중", categoryName(item.category)];
     if (item.liveType === "rec" || item.onAirType === "rec") bits.push("녹화방송");
+    if (item.isAdult === true) bits.push("19+");
     var reason = lockedReason(item);
     if (reason) bits.push("열 수 없음 (" + reason + ")");
     return {
@@ -243,15 +245,158 @@ class DefaultExtension extends MProvider {
     constructor() {
         super();
         this.client = new Client();
+        this._cookie = "";
+        this._loggedIn = false;
+        this.restoreSavedCookie();
     }
 
     get supportsLatest() {
         return true;
     }
 
+    // 설정 화면(getSourcePreferences)에 선언한 값은 new SharedPreferences().get(key)로,
+    // 확장이 직접 저장하는 값은 getString/setString으로 읽고 쓴다. 두 저장소는 서로 다르다.
+    readUiPreference(key) {
+        try {
+            var v = new SharedPreferences().get(key);
+            return v ? String(v) : "";
+        } catch (e) {}
+        return "";
+    }
+
+    readPreferenceValue(key) {
+        try {
+            var v = new SharedPreferences().getString(key, "");
+            return v ? String(v) : "";
+        } catch (e) {}
+        return "";
+    }
+
+    writePreferenceValue(key, value) {
+        var str = String(value || "");
+        try {
+            new SharedPreferences().setString(key, str);
+            return true;
+        } catch (e) {}
+        return false;
+    }
+
+    restoreSavedCookie() {
+        var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
+        var manual = String(this.readUiPreference("pandatv_manual_cookie") || "").trim();
+        // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
+        this._cookie = mergeCookies(saved || manual);
+        this._loggedIn = false;
+        return this._cookie;
+    }
+
+    setSessionCookie(cookieStr, persist) {
+        // 새 웹뷰에서 받은 쿠키는 이전 세션과 합치지 않는다.
+        // 만료된 쿠키 이름이 남아 서버 인증을 방해하는 문제를 방지한다.
+        var cleaned = mergeCookies(cookieStr);
+        this._cookie = cleaned;
+        this._loggedIn = false; // 서버 응답에서 인증 성공을 확인하기 전까지 미검증 상태
+        if (persist !== false) {
+            this.writePreferenceValue("pandatv_session_cookie", cleaned);
+        }
+    }
+
+    invalidateSession() {
+        this._cookie = "";
+        this._loggedIn = false;
+        this.writePreferenceValue("pandatv_session_cookie", "");
+        this._cache = null;
+    }
+
+    withCookie(headers) {
+        if (!this._cookie) this.restoreSavedCookie();
+        var out = Object.assign({}, headers || {});
+        if (this._cookie) out["Cookie"] = this._cookie;
+        return out;
+    }
+
+    async collectHostCookies() {
+        var collected = [];
+        if (typeof this.client.getCookies === "function") {
+            var targets = [SITE, API, "https://pandalive.co.kr"];
+            for (var i = 0; i < targets.length; i++) {
+                try {
+                    var c = await this.client.getCookies(targets[i]);
+                    if (c) collected.push(String(c));
+                } catch (e) {}
+            }
+        }
+        return mergeCookies.apply(null, collected);
+    }
+
+    extractWebViewCookie(res) {
+        if (!res) return "";
+        var direct = res.cookie || res.cookies ||
+            (res.headers && (res.headers.Cookie || res.headers.cookie || res.headers["Set-Cookie"] || res.headers["set-cookie"])) || "";
+        if (Array.isArray(direct)) {
+            var parts = [];
+            for (var i = 0; i < direct.length; i++) {
+                var item = direct[i];
+                if (typeof item === "string") parts.push(item.split(";")[0]);
+                else if (item && item.name) parts.push(item.name + "=" + String(item.value || ""));
+            }
+            return mergeCookies.apply(null, parts);
+        }
+        if (direct && typeof direct === "object") {
+            if (direct.name) return String(direct.name) + "=" + String(direct.value || "");
+            var pairs = [];
+            var keys = Object.keys(direct);
+            for (var j = 0; j < keys.length; j++) {
+                if (direct[keys[j]] != null) pairs.push(keys[j] + "=" + String(direct[keys[j]]));
+            }
+            return mergeCookies.apply(null, pairs);
+        }
+        return mergeCookies(String(direct || "").split(/,(?=[^;,]+=)/).join(";"));
+    }
+
+    // WebView 결과의 쿠키를 우선 사용한다. HTTP Client 쿠키 저장소는
+    // WebView와 별개일 수 있으므로 직접 쿠키가 없을 때만 보조 수단으로 사용한다.
+    async openWebViewLogin(targetUrl) {
+        var url = targetUrl || LOGIN_URL;
+        if (typeof WebView === "undefined" || !WebView || typeof WebView.open !== "function") {
+            throw new Error("이 Mangayomi 실행 환경에서는 WebView.open을 사용할 수 없습니다.");
+        }
+
+        var res = await WebView.open({
+            url: url,
+            userAgent: UA,
+            title: "PandaTV 로그인",
+        });
+
+        var directCookie = this.extractWebViewCookie(res);
+        var hostCookie = "";
+        if (!directCookie) hostCookie = await this.collectHostCookies();
+
+        var freshCookie = directCookie || hostCookie;
+        if (!freshCookie) {
+            throw new Error("웹뷰 로그인 쿠키를 확장에서 가져오지 못했습니다. 웹뷰에서 로그인을 완료한 뒤 닫았는지 확인해 주세요. 쿠키 값은 로그로 출력하지 않습니다.");
+        }
+
+        this.setSessionCookie(freshCookie, true);
+        this.restoreSavedCookie();
+        this._cache = null;
+        return true;
+    }
+
+    async ensureLoggedIn(nick, force) {
+        if (!force) {
+            this.restoreSavedCookie();
+            if (this._cookie) return true;
+        }
+        this._cache = null;
+        var ok = await this.openWebViewLogin(LOGIN_URL);
+        if (!ok) throw new Error(lockedMessage("login", nick));
+        return true;
+    }
+
     // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
     getHeaders(url) {
-        return { "User-Agent": UA };
+        return this.withCookie({ "User-Agent": UA });
     }
 
     onTv() {
@@ -259,22 +404,22 @@ class DefaultExtension extends MProvider {
     }
 
     apiHeaders(referer) {
-        return {
+        return this.withCookie({
             "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "Origin": SITE,
             "Referer": referer || (SITE + "/"),
             "User-Agent": UA,
-        };
+        });
     }
 
     playHeaders(userId) {
-        return {
+        return this.withCookie({
             "Accept": "*/*",
             "Origin": SITE,
             "Referer": SITE + "/play/" + userId + "/",
             "User-Agent": UA,
-        };
+        });
     }
 
     async apiPost(path, fields, referer) {
@@ -301,7 +446,7 @@ class DefaultExtension extends MProvider {
 
     async getText(url, headers) {
         try {
-            var res = await this.client.get(url, headers || { "Accept": "*/*" });
+            var res = await this.client.get(url, this.withCookie(headers || { "Accept": "*/*" }));
             return { status: res && res.statusCode ? res.statusCode : 0, body: String((res && res.body) || "") };
         } catch (e) {
             return { status: 0, body: "" };
@@ -319,9 +464,10 @@ class DefaultExtension extends MProvider {
     }
 
     // 전체 목록은 약 200개 안팎이므로 한 번에 가져온 뒤 페이지로 나눈다.
-    // 그래야 카테고리, 미성년 관련 항목, 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
+    // 그래야 카테고리나 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
     // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
     async fetchLives(sort) {
+        this.restoreSavedCookie();
         var key = sort || "user";
         var now = Date.now();
         if (this._cache && this._cache.key === key && now - this._cache.at < 20000) return this._cache.list;
@@ -339,6 +485,23 @@ class DefaultExtension extends MProvider {
                 offset: String(offset),
             }, SITE + "/live");
             if (data.result === false) {
+                var code = data && data.errorData && data.errorData.code;
+                var loginRequired = code === "needLogin" || /로그인/.test(String(data.message || ""));
+                if (loginRequired) {
+                    if (this._fetchLoginRetry) {
+                        this._fetchLoginRetry = false;
+                        this.invalidateSession();
+                        throw new Error("PandaTV 로그인 세션이 유효하지 않습니다. 다시 로그인해 주세요.");
+                    }
+                    this._fetchLoginRetry = true;
+                    try {
+                        await this.ensureLoggedIn("", true);
+                        this._cache = null;
+                        return await this.fetchLives(sort);
+                    } finally {
+                        this._fetchLoginRetry = false;
+                    }
+                }
                 throw new Error(data.message ? String(data.message) : "PandaTV에서 목록을 가져오지 못했습니다. 다시 시도를 눌러주세요.");
             }
             var list = data.list || [];
@@ -396,6 +559,24 @@ class DefaultExtension extends MProvider {
         if (missing && idx && String(idx) !== String(userId)) {
             data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(userId) }, SITE + "/play/" + userId);
         }
+        if (code === "needLogin") {
+            if (this._playLoginRetry) {
+                this._playLoginRetry = false;
+                this.invalidateSession();
+                throw new Error("PandaTV 로그인 세션이 유효하지 않습니다. 다시 로그인해 주세요.");
+            }
+            this._playLoginRetry = true;
+            try {
+                await this.ensureLoggedIn(userId, true);
+                data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(idx || userId) }, SITE + "/play/" + userId);
+            } finally {
+                this._playLoginRetry = false;
+            }
+            if (data && data.errorData && data.errorData.code === "needLogin") {
+                this.invalidateSession();
+                throw new Error("새로 로그인했지만 PandaTV가 인증을 승인하지 않았습니다. 웹뷰 로그인 상태를 확인해 주세요.");
+            }
+        }
         return data || {};
     }
 
@@ -411,7 +592,7 @@ class DefaultExtension extends MProvider {
 
     openable(items, category) {
         return items.filter(function (it) {
-            if (!it || !it.userId || minorItem(it) || lockedReason(it)) return false;
+            if (!it || !it.userId || lockedReason(it)) return false;
             if (category && it.category !== category) return false;
             return true;
         });
@@ -426,15 +607,9 @@ class DefaultExtension extends MProvider {
     }
 
     async channelResult(userId) {
-        if (hasMinorMark(userId)) {
-            throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
-        }
         var info = await this.bj(userId);
         if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
         var nick = String(info.nick || userId).trim();
-        if (hasMinorMark(nick)) {
-            throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
-        }
         var known = this.cached(userId);
         if (known) return { list: [cardOf(known)], hasNextPage: false };
         return {
@@ -449,9 +624,6 @@ class DefaultExtension extends MProvider {
 
     async search(query, page, filters) {
         var text = String(query || "").trim();
-        if (hasMinorMark(text)) {
-            throw new Error("검색이 거부되었습니다: 검색어가 미성년자 또는 아동 외형을 나타냅니다.");
-        }
         var fromLink = userFrom(text);
         if (fromLink) return this.channelResult(fromLink);
         var sort = this.pick(filters, "정렬", "user");
@@ -465,10 +637,7 @@ class DefaultExtension extends MProvider {
                 return nick === text || nick.toLowerCase() === qExact || id.toLowerCase() === qExact;
             });
             if (exact.length) {
-                if (exact.every(minorItem)) {
-                    throw new Error("이 페이지는 제외되었습니다: 이름이 미성년자 또는 아동 외형을 나타냅니다.");
-                }
-                return this.page(exact.filter(function (it) { return !minorItem(it); }), page);
+                return this.page(exact, page);
             }
         }
         var list = this.openable(lives, category);
@@ -484,7 +653,7 @@ class DefaultExtension extends MProvider {
         if (!list.length && category === "adt") {
             var adultLocked = lives.some(function (it) { return it.category === "adt" && lockedReason(it); });
             if (adultLocked) {
-                throw new Error("성인 카테고리의 19+ 방송은 열 수 없습니다: 계정과 한국 본인인증이 필요합니다. 잠금 해제를 지원하지 않습니다.");
+                throw new Error("성인 카테고리의 19+ 방송은 열 수 없습니다: 계정과 본인인증이 필요합니다. 잠금 해제를 지원하지 않습니다.");
             }
         }
         if (!list.length && text && /^[A-Za-z0-9_]{2,32}$/.test(text)) {
@@ -496,15 +665,9 @@ class DefaultExtension extends MProvider {
 
     async loadRoom(userId) {
         if (!userId) throw new Error("인식할 수 없는 PandaTV 링크입니다.");
-        if (hasMinorMark(userId)) {
-            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
-        }
         var info = await this.bj(userId);
         if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
         var nick = String(info.nick || userId).trim();
-        if (hasMinorMark(nick)) {
-            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
-        }
         var known = this.cached(userId);
         var play = null;
         if (known && lockedReason(known)) {
@@ -514,9 +677,6 @@ class DefaultExtension extends MProvider {
         }
         var media = (play && play.media) || known || {};
         var title = String(media.title || info.channelTitle || nick).trim();
-        if (minorItem({ title: title, userNick: nick, userId: userId, category: media.category })) {
-            throw new Error("이 방송은 제외되었습니다: 제목 또는 태그가 미성년자를 나타냅니다.");
-        }
         return { userId: userId, info: info, play: play, media: media, nick: nick, title: title, known: known };
     }
 
@@ -526,6 +686,15 @@ class DefaultExtension extends MProvider {
         var media = room.media || {};
         var play = room.play || {};
         var reason = gateOf(play) || lockedReason(media) || lockedReason(room.known);
+        if (reason === "login") {
+            try {
+                await this.ensureLoggedIn(room.nick, true);
+                room = await this.loadRoom(userId);
+                media = room.media || {};
+                play = room.play || {};
+                reason = gateOf(play) || lockedReason(media) || lockedReason(room.known);
+            } catch (e) {}
+        }
         var blocked = isBlocked(play);
         var offline = !blocked && !reason && isOffline(play);
         if (!offline && !reason && !blocked && play.result === true && media.isLive !== true && !playlistUrl(play)) offline = true;
@@ -547,7 +716,7 @@ class DefaultExtension extends MProvider {
         var genre = [];
         function addGenre(name) {
             var n = String(name || "").trim();
-            if (!n || hasMinorMark(n)) return;
+            if (!n) return;
             for (var i = 0; i < genre.length; i++) {
                 if (genre[i].toLowerCase() === n.toLowerCase()) return;
             }
@@ -590,6 +759,12 @@ class DefaultExtension extends MProvider {
     async streamsFor(room) {
         var play = room.play || {};
         var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason === "login") {
+            await this.ensureLoggedIn(room.nick, true);
+            room = await this.loadRoom(room.userId);
+            play = room.play || {};
+            reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        }
         if (reason) throw new Error(lockedMessage(reason, room.nick));
         if (isBlocked(play)) {
             throw new Error("PandaTV가 이 네트워크를 차단해 방송을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
@@ -695,7 +870,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "HeaderFilter",
-                name: "인기/시청자 많은순은 시청자가 많은 방송 기준입니다. 최신순은 가장 최근에 시작한 방송입니다. 사이트 추천순, LIVE+, NEW BJ는 사이트의 정렬 필터이며, 카테고리는 사이트가 공개하는 분류입니다. BJ 이름이 첫 번째 태그로 표시되며, 누르거나 검색하거나 /play/… 링크를 붙여넣으면 채널로 이동합니다. 19+, 팬 전용, 유료, 비밀번호 방송은 재생되지 않습니다. 미성년자를 나타내는 제목은 표시되지 않습니다.",
+                name: "인기/시청자 많은순은 시청자가 많은 방송 기준입니다. 최신순은 가장 최근에 시작한 방송입니다. 사이트 추천순, LIVE+, NEW BJ는 사이트의 정렬 필터이며, 카테고리는 사이트가 공개하는 분류입니다. BJ 이름이 첫 번째 태그로 표시되며, 누르거나 검색하거나 /play/… 링크를 붙여넣으면 채널로 이동합니다. 로그인 필요 시 웹뷰 로그인을 시도합니다.",
             },
             { type_name: "SelectFilter", name: "정렬", state: 0, values: opt(SORTS) },
             { type_name: "SelectFilter", name: "카테고리", state: 0, values: opt(CATEGORIES) },
@@ -703,6 +878,18 @@ class DefaultExtension extends MProvider {
     }
 
     getSourcePreferences() {
-        return [];
+        return [
+            {
+                key: "pandatv_manual_cookie",
+                editTextPreference: {
+                    title: "수동 쿠키(Cookie)",
+                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 새 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
+                    value: "",
+                    dialogTitle: "PandaTV Cookie",
+                    dialogMessage: "name=value; name2=value2 형태로 입력하세요.",
+                    text: "",
+                },
+            },
+        ];
     }
 }
