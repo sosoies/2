@@ -1,616 +1,1291 @@
-const mangayomiSources = [{
-    "id": 931473527,
-    "name": "치지직 (CHZZK)",
-    "lang": "ko",
-    "baseUrl": "https://chzzk.naver.com",
-    "apiUrl": "https://api.chzzk.naver.com",
-    "iconUrl": "https://raw.githubusercontent.com/<you>/<repo>/main/icon/chzzk.png",
-    "version": "1.2.1",
-    "sourceCodeLanguage": 1,
-    "itemType": 1,
-    "isManga": false,
-    "isNsfw": false
-}];
-
-const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
-const VOD_API = "https://apis.naver.com/neonplayer/vodplay/v2/playback";
-const PAGE_SIZE = 20;
-const VOD_PAGE_SIZE = 24;
-const MAX_VOD_PAGES = 10;
-const SCAN_PAGES = 5;
-
-const SCOPES = [
-    ["all", "전체"],
-    ["following", "팔로우 스트리머"]
+const mangayomiSources = [
+    {
+        "name": "PandaTV",
+        "lang": "ko",
+        "baseUrl": "https://www.pandalive.co.kr",
+        "apiUrl": "https://api.pandalive.co.kr",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pandalive.co.kr",
+        "typeSource": "single",
+        "isNsfw": true,
+        "itemType": 1,
+        "version": "1.0.18",
+        "dateFormat": "",
+        "dateFormatLocale": "",
+        "pkgPath": "anime/src/it/pandatv.js",
+    },
 ];
 
-const LIVE_SORTS = [
-    ["POPULAR", "인기순"],
-    ["LATEST", "최신순"]
+// PandaTV(pandalive.co.kr) 라이브 방송. 실제 접속해 확인한 사이트 공개 API:
+//   목록     POST /v1/live/index    orderBy, onlyNewBj, onlyRealTimeYN, globalSortYN, subtitleSortYN, limit, offset
+//            (사이트 LIVE 페이지가 쓰는 주소. 실패하면 예전 주소 POST /v1/live로 다시 시도)
+//   프로필   POST /v1/member/bj     userId = BJ 아이디(/play/… 주소에 쓰이는 값)
+//   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
+//   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
+// 목록 API는 키워드나 카테고리로 필터링하지 않음: 카테고리는 각 방송 항목에 있고
+// 검색은 해당 목록에서 수행함.
+// 로그인 필요 시 웹뷰를 통해 사용자 직접 로그인 후 쿠키를 세션에 반영함.
+// 19+, 팬방, 유료, 비밀번호 방 잠금 우회는 지원하지 않음.
+const SITE = "https://www.pandalive.co.kr";
+const API = "https://api.pandalive.co.kr";
+const LOGIN_URL = "https://www.pandalive.co.kr/login";
+const PER_PAGE = 24;
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// 사이트가 categoryNew에 공개하는 카테고리. «전체»는 코드가 아님.
+var CATEGORIES = [
+    ["", "전체"],
+    ["ind", "개인방송"],
+    ["music", "음악"],
+    ["game", "게임"],
+    ["sports", "스포츠"],
+    ["etc", "기타"],
+    ["talk", "토크"],
+    ["eat", "먹방"],
+    ["edu", "교육"],
+    ["shop", "쇼핑"],
+    ["adt", "성인"],
 ];
 
-const TAB_SAVE_OPTIONS = [
+// 사이트 LIVE 페이지의 정렬 옵션과 동일한 파라미터.
+// user = 시청순, hot = 인기순, new = 최신순,
+// liveplus = LIVE+(onlyRealTimeYN), newbj = NEW BJ.
+var SORTS = [
+    ["user", "시청자 많은순"],
+    ["hot", "사이트 추천순"],
+    ["new", "최신순"],
+    ["liveplus", "LIVE+ (지연 없음)"],
+    ["newbj", "NEW BJ"],
+];
+
+var TAB_SAVE_OPTIONS = [
     ["0", "저장하지 않음"],
     ["1", "선택한 조건을 인기 탭에 저장"],
     ["2", "선택한 조건을 최신 탭에 저장"],
     ["3", "인기 탭 기본값 복원"],
     ["4", "최신 탭 기본값 복원"],
-    ["5", "두 탭 모두 기본값 복원"]
+    ["5", "두 탭 모두 기본값 복원"],
 ];
 
-const utf8Fix = body => {
-    if (!/[\x80-\xff]/.test(body) || /[^\x00-\xff]/.test(body)) return body;
-    try { return decodeURIComponent(body.replace(/[%\x80-\xff]/g, c => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))); }
-    catch (_) { return body; }
-};
-
-// QuickJS has no URL global. Resolve HTTP(S) references against the containing page.
-function absoluteUrl(value, base) {
-    value = String(value || "").trim();
-    if (!value) return "";
-    if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
-        if (!/^https?:\/\/[^/?#\s]+/i.test(value)) throw new Error("Unsupported URL.");
-        return value;
+function categoryName(code) {
+    var key = String(code || "");
+    if (key === "all" || key === "") return "전체";
+    for (var i = 0; i < CATEGORIES.length; i++) {
+        if (CATEGORIES[i][0] === key) return CATEGORIES[i][1];
     }
-    const match = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i.exec(base);
-    if (!match) throw new Error("Bad base URL.");
-    if (value.startsWith("//")) return absoluteUrl(match[1] + ":" + value, base);
-    const origin = match[1] + "://" + match[2];
-    const path = match[3] || "/";
-    if (value.startsWith("?")) return origin + path + value;
-    const parts = /^([^?#]*)([\s\S]*)$/.exec(value);
-    const segments = (parts[1].startsWith("/") ? parts[1] : path.slice(0, path.lastIndexOf("/") + 1) + parts[1]).split("/");
-    const resolved = [];
-    for (const part of segments) {
-        if (part === "..") { if (resolved.length > 1) resolved.pop(); }
-        else if (part !== ".") resolved.push(part);
-    }
-    return origin + (resolved.join("/") || "/") + parts[2];
+    return key || "기타";
 }
 
-// Covers are optional: a bad image URL must not discard the whole listing.
-function coverUrl(value) {
-    try {
-        value = String(value || "").replace("{type}", "480");
-        return /^https?:\/\//i.test(value) ? absoluteUrl(value, value) : "";
-    } catch { return ""; }
+function sortName(code) {
+    var key = String(code || "");
+    for (var i = 0; i < SORTS.length; i++) {
+        if (SORTS[i][0] === key) return SORTS[i][1];
+    }
+    return key || "시청자 많은순";
 }
 
-function optionLabel(pairs, value, fallback) {
-    const target = String(value ?? "");
-    const found = pairs.find(([v]) => String(v) === target);
-    return found ? found[1] : fallback;
+function sortParams(sort) {
+    if (sort === "liveplus") return { orderBy: "hot", onlyNewBj: "N", onlyRealTimeYN: "Y" };
+    if (sort === "newbj") return { orderBy: "user", onlyNewBj: "Y", onlyRealTimeYN: "N" };
+    if (sort === "hot") return { orderBy: "hot", onlyNewBj: "N", onlyRealTimeYN: "N" };
+    if (sort === "new") return { orderBy: "new", onlyNewBj: "N", onlyRealTimeYN: "N" };
+    return { orderBy: "user", onlyNewBj: "N", onlyRealTimeYN: "N" };
+}
+
+function formBody(fields) {
+    var parts = [];
+    var keys = Object.keys(fields || {});
+    for (var i = 0; i < keys.length; i++) {
+        var value = fields[keys[i]];
+        if (value === undefined || value === null) continue;
+        parts.push(encodeURIComponent(keys[i]) + "=" + encodeURIComponent(String(value)));
+    }
+    return parts.join("&");
+}
+
+function userFrom(text) {
+    var s = String(text || "").trim();
+    var m = s.match(/pandalive\.co\.kr\/(?:[a-z]{2}\/)?(?:live\/)?(?:play|channel)(?:\/u)?\/([A-Za-z0-9_]+)/i);
+    if (m) return m[1];
+    m = s.match(/^(?:\/)?(?:live\/)?(?:play|channel)(?:\/u)?\/([A-Za-z0-9_]+)\/?(?:\?.*)?$/i);
+    if (m) return m[1];
+    return "";
+}
+
+function mergeCookies() {
+    var map = {};
+    var order = [];
+    for (var i = 0; i < arguments.length; i++) {
+        var raw = String(arguments[i] || "").trim();
+        if (!raw) continue;
+        var parts = raw.split(";");
+        for (var j = 0; j < parts.length; j++) {
+            var token = parts[j].trim();
+            if (!token) continue;
+            var eq = token.indexOf("=");
+            var name = eq > 0 ? token.substring(0, eq).trim() : token;
+            var val = eq > 0 ? token.substring(eq + 1).trim() : "";
+            if (!name) continue;
+            if (!(name in map)) order.push(name);
+            map[name] = eq > 0 ? (name + "=" + val) : name;
+        }
+    }
+    return order.map(function (k) { return map[k]; }).join("; ");
+}
+
+function cookieValue(cookie, name) {
+    var parts = String(cookie || "").split(";");
+    for (var i = 0; i < parts.length; i++) {
+        var token = parts[i].trim();
+        var eq = token.indexOf("=");
+        if (eq > 0 && token.substring(0, eq).trim() === name) return token.substring(eq + 1).trim();
+    }
+    return "";
+}
+
+// 응답의 Set-Cookie(여러 개가 쉼표로 이어져 올 수 있음)에서 «이름=값»만 모은다.
+// 삭제 지시(값이 비었거나 deleted, Max-Age=0)는 제외한다.
+function cookiesFromSetCookie(raw) {
+    var text = Array.isArray(raw) ? raw.join(", ") : String(raw || "");
+    if (!text) return "";
+    var items = text.split(/,(?=\s*[A-Za-z0-9_.\-%]+=)/);
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+        var attrs = items[i].split(";");
+        var nv = attrs[0].trim();
+        var eq = nv.indexOf("=");
+        if (eq <= 0) continue;
+        var name = nv.substring(0, eq).trim();
+        var val = nv.substring(eq + 1).trim();
+        var flat = items[i].toLowerCase().replace(/\s/g, "");
+        if (!val || val === "deleted" || /max-age=0(;|$)/.test(flat)) continue;
+        out.push(name + "=" + val);
+    }
+    return out.join("; ");
+}
+
+function cookieNames(cookie) {
+    return String(cookie || "").split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
+}
+
+// 로그인 응답 JSON에서 계정 번호(idx)로 보이는 숫자를 찾는다. 쿠키에 userLoginIdx가 없을 때만 사용.
+function findIdx(obj, depth) {
+    if (!obj || typeof obj !== "object" || depth > 3) return "";
+    var keys = Object.keys(obj);
+    for (var i = 0; i < keys.length; i++) {
+        if (/^(userLoginIdx|userIdx|memberIdx|memIdx|idx)$/i.test(keys[i]) && /^\d+$/.test(String(obj[keys[i]]))) return String(obj[keys[i]]);
+    }
+    for (var j = 0; j < keys.length; j++) {
+        if (obj[keys[j]] && typeof obj[keys[j]] === "object") {
+            var r = findIdx(obj[keys[j]], depth + 1);
+            if (r) return r;
+        }
+    }
+    return "";
+}
+
+// 응답 JSON의 항목 이름만 요약한다(값은 포함하지 않음).
+function keysSummary(obj) {
+    if (!obj || typeof obj !== "object") return "";
+    return Object.keys(obj).map(function (k) {
+        var v = obj[k];
+        if (v && typeof v === "object" && !Array.isArray(v)) return k + "{" + Object.keys(v).slice(0, 12).join(",") + "}";
+        return k;
+    }).join(",");
+}
+
+// 사이트의 API 요청에는 X-Device-Info 헤더가 붙는다:
+//   {"t":"webPc","v":"1.0","ui":"<로그인 계정 번호>","ck":{"sessKeyAsp":""}}
+// ui는 userLoginIdx 쿠키 값과 같다. 이 헤더가 없으면 서버가 로그인하지 않은 요청으로
+// 취급할 수 있어, 로그인 쿠키가 있을 때만 같은 형태로 보낸다.
+function deviceInfo(cookie) {
+    var ui = cookieValue(cookie, "userLoginIdx");
+    if (!ui) return "";
+    return JSON.stringify({ t: "webPc", v: "1.0", ui: String(ui), ck: { sessKeyAsp: cookieValue(cookie, "sessKeyAsp") } });
+}
+
+// 비밀번호, 팬 전용, 유료. «성인» 카테고리나 isAdult 표시만으로는 막지 않음:
+// 19+ 방송은 계정에 권한이 있으면 사이트가 열어 주고, 권한이 없으면 재생 요청에서
+// needAdult로 응답하므로(gateOf) 서버의 판단에 따른다.
+function lockedReason(item) {
+    if (!item) return "";
+    if (item.isPw === true) return "비밀번호";
+    var type = String(item.type || "");
+    if (type && type !== "free") return type === "fan" ? "팬 전용" : "유료";
+    return "";
+}
+
+function lockedMessage(reason, nick) {
+    var who = nick ? ("«" + nick + "»") : "이 방송";
+    if (reason === "19+") return who + "은(는) 19+ 방송입니다. 계정 및 본인인증/권한이 없으면 열 수 없습니다.";
+    if (reason === "비밀번호") return who + "은(는) 비밀번호로 보호되어 있습니다. 열지 않습니다.";
+    if (reason === "팬 전용") return who + "은(는) 이 BJ의 팬 전용 방송입니다. 잠금 해제를 지원하지 않습니다.";
+    if (reason === "login") return who + "은(는) 로그인이 필요합니다. 웹뷰에서 로그인한 뒤 다시 시도해 주세요.";
+    return who + "은(는) 유료 방송입니다. 잠금 해제를 지원하지 않습니다.";
+}
+
+function gateOf(data) {
+    var media = (data && data.media) || {};
+    var fromMedia = lockedReason(media);
+    if (fromMedia) return fromMedia;
+    var code = data && data.errorData && data.errorData.code;
+    if (code === "needAdult") return "19+";
+    if (code === "needPw" || code === "wrongPw") return "비밀번호";
+    if (code === "needCoinPurchase" || code === "needUnlimitItem") return "유료";
+    if (code === "needLogin") return "login";
+    return "";
+}
+
+function isOffline(data) {
+    if (!data) return false;
+    var code = data.errorData && data.errorData.code;
+    if (code === "castEnd") return true;
+    if (/종료된 방송/.test(String(data.message || ""))) return true;
+    if (data.media && data.media.isLive === false) return true;
+    return false;
+}
+
+function isBlocked(data) {
+    return !!(data && data.errorData && data.errorData.code === "block");
+}
+
+function playlistUrl(data) {
+    var list = (data && data.PlayList) || {};
+    var found = [];
+    var keys = ["hls", "hls2", "hls3"];
+    for (var i = 0; i < keys.length; i++) {
+        var arr = list[keys[i]];
+        if (arr && arr.length && arr[0] && arr[0].url) found.push(String(arr[0].url));
+    }
+    for (var j = 0; j < found.length; j++) {
+        if (/^https:\/\//i.test(found[j])) return found[j];
+    }
+    return found.length ? found[0] : "";
+}
+
+function absMedia(base, rel) {
+    var ref = String(rel || "").trim();
+    if (!ref) return "";
+    if (/^https?:\/\//i.test(ref)) return ref;
+    if (ref.indexOf("//") === 0) return "https:" + ref;
+    var origin = (String(base || "").match(/^https?:\/\/[^\/?#]+/i) || [""])[0];
+    if (ref.charAt(0) === "/") return origin + ref;
+    var dir = String(base || "").split("?")[0];
+    var cut = dir.lastIndexOf("/");
+    return dir.substring(0, cut + 1) + ref;
+}
+
+// HLS 마스터의 화질 목록(최고 화질부터). «자동» 항목 없음:
+// 마스터는 스트림 주소를 파악하기 위해서만 읽음.
+function playlistVariants(master, src) {
+    var text = String(master || "");
+    var audios = {};
+    var am = /#EXT-X-MEDIA:([^\n]*TYPE=AUDIO[^\n]*)/g;
+    var a;
+    while ((a = am.exec(text)) !== null) {
+        var group = (a[1].match(/GROUP-ID="([^"]+)"/) || ["", ""])[1];
+        var uri = (a[1].match(/URI="([^"]+)"/) || ["", ""])[1];
+        if (group && uri && !audios[group]) audios[group] = absMedia(src, uri);
+    }
+    var lines = text.split(/\r?\n/);
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+        var info = lines[i];
+        var next = (lines[i + 1] || "").trim();
+        if (!next || next.charAt(0) === "#") continue;
+        var res = info.match(/RESOLUTION=\d+x(\d+)/);
+        var groupId = (info.match(/AUDIO="([^"]+)"/) || ["", ""])[1];
+        out.push({
+            height: res ? parseInt(res[1], 10) : 0,
+            fps: parseFloat((info.match(/FRAME-RATE=([\d.]+)/) || ["", "0"])[1]) || 0,
+            bandwidth: parseInt((info.match(/BANDWIDTH=(\d+)/) || ["", "0"])[1], 10) || 0,
+            url: absMedia(src, next),
+            audio: audios[groupId] || "",
+        });
+    }
+    out.sort(function (x, y) {
+        return y.height - x.height || y.fps - x.fps || y.bandwidth - x.bandwidth;
+    });
+    return out;
+}
+
+function qualityLabel(item) {
+    if (!item || !item.height) return "최대";
+    return item.height + "p" + (item.fps >= 50 ? "60" : "");
+}
+
+function cardOf(item) {
+    var nick = String(item.userNick || item.userId || "").trim() || "방송";
+    var reason = lockedReason(item);
+    return {
+        name: (item.isAdult === true ? "[19+] " : "") + nick + (reason ? " (열 수 없음: " + reason + ")" : ""),
+        imageUrl: item.ivsThumbnail || item.thumbUrl || item.userImg || "",
+        link: "/play/" + item.userId,
+    };
 }
 
 class DefaultExtension extends MProvider {
     constructor() {
         super();
+        this.client = new Client();
+        this._cookie = "";
+        this._loggedIn = false;
         this._memPref = {};
+        // 설치 시점에는 설정이 아직 만들어지기 전이므로 여기서는 저장소를 읽지 않는다.
+        // 쿠키는 첫 요청 때(withCookie, fetchLives) 불러온다.
     }
 
-    get supportsLatest() { return true; }
+    get supportsLatest() {
+        return true;
+    }
 
-    get client() { return this._client || (this._client = new Client()); }
+    get sourceKey() {
+        return String((this.source && this.source.id) || "pandatv");
+    }
 
-    get sourceKey() { return String((this.source && this.source.id) || "931473527"); }
-
-    pref(key) {
+    // 설정 화면(getSourcePreferences)에 선언한 값은 new SharedPreferences().get(key)로,
+    // 확장이 직접 저장하는 값은 getString/setString으로 읽고 쓴다. 두 저장소는 서로 다르다.
+    readUiPreference(key) {
         try {
-            const v = new SharedPreferences().get(key);
-            if (v !== null && v !== undefined && String(v).trim() !== "") return String(v).trim();
-        } catch {}
+            var v = new SharedPreferences().get(key);
+            return v ? String(v) : "";
+        } catch (e) {}
+        return "";
+    }
+
+    readPreferenceValue(key) {
+        try {
+            var v = new SharedPreferences().getString(key, "");
+            if (v !== null && v !== undefined && String(v).trim() !== "") {
+                return String(v).trim();
+            }
+        } catch (e) {}
         return Object.prototype.hasOwnProperty.call(this._memPref, key) ? String(this._memPref[key] ?? "").trim() : "";
     }
 
-    setPref(key, value) {
-        const str = String(value ?? "");
+    writePreferenceValue(key, value) {
+        var str = String(value ?? "");
         this._memPref[key] = str;
         try {
-            const sp = new SharedPreferences();
-            if (typeof sp.setString === "function") sp.setString(key, str);
-            if (typeof sp.set === "function") sp.set(key, str);
-        } catch {}
+            new SharedPreferences().setString(key, str);
+            return true;
+        } catch (e) {}
+        return true;
+    }
+
+    _encodeSavedCat(cat) {
+        return cat === "" ? "__ALL__" : String(cat);
+    }
+
+    _decodeSavedCat(raw, fallback) {
+        if (raw === undefined || raw === null || raw === "") return fallback;
+        if (raw === "__ALL__") return "";
+        return raw;
     }
 
     get tabPrefs() {
-        const popScope = this.pref(`chzzk_pop_scope_${this.sourceKey}`) || "all";
-        const popSort = this.pref(`chzzk_pop_sort_${this.sourceKey}`) || "POPULAR";
-        const latestScope = this.pref(`chzzk_latest_scope_${this.sourceKey}`) || "all";
-        const latestSort = this.pref(`chzzk_latest_sort_${this.sourceKey}`) || "LATEST";
-        return { popScope, popSort, latestScope, latestSort };
+        var popSort = this.readPreferenceValue("pandatv_pop_sort_" + this.sourceKey) || "user";
+        var popCat = this._decodeSavedCat(this.readPreferenceValue("pandatv_pop_cat_" + this.sourceKey), "");
+        var latestSort = this.readPreferenceValue("pandatv_latest_sort_" + this.sourceKey) || "new";
+        var latestCat = this._decodeSavedCat(this.readPreferenceValue("pandatv_latest_cat_" + this.sourceKey), "");
+        return { popSort: popSort, popCat: popCat, latestSort: latestSort, latestCat: latestCat };
     }
 
-    applyTabSave(filters, scope, sort) {
-        const action = String(this.filterValue(filters, "tab_save", "0") || "0");
-        const scopeLabel = optionLabel(SCOPES, scope, "전체");
-        const sortLabel = optionLabel(LIVE_SORTS, sort, "인기순");
-
+    applyTabSave(filters, sort, category) {
+        var action = this.pick(filters, "인기/최신 탭 저장", "0");
+        var sLabel = sortName(sort);
+        var cLabel = categoryName(category);
         if (action === "1") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, scope || "all");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, sort || "POPULAR");
-            return `[인기 탭 저장] ${scopeLabel} · ${sortLabel}`;
+            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, sort || "user");
+            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, this._encodeSavedCat(category || ""));
+            return "[인기 탭 저장] " + sLabel + " · " + cLabel;
         }
         if (action === "2") {
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, scope || "all");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, sort || "LATEST");
-            return `[최신 탭 저장] ${scopeLabel} · ${sortLabel}`;
+            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, sort || "new");
+            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, this._encodeSavedCat(category || ""));
+            return "[최신 탭 저장] " + sLabel + " · " + cLabel;
         }
         if (action === "3") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
+            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, "");
+            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, "");
             return "[인기 탭 기본값 복원]";
         }
         if (action === "4") {
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, "");
+            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, "");
             return "[최신 탭 기본값 복원]";
         }
         if (action === "5") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, "");
+            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, "");
+            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, "");
+            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, "");
             return "[두 탭 모두 기본값 복원]";
         }
         return "";
     }
 
-    get siteUrl() { return this.source.baseUrl.replace(/\/+$/, ""); }
-
-    get apiUrl() { return (this.source.apiUrl || "https://api.chzzk.naver.com").replace(/\/+$/, ""); }
-
-    get showAdult() { try { return new SharedPreferences().get("show_adult") === true; } catch { return false; } }
-
-    // Used for cover images only (the app calls it as getHeaders(baseUrl)).
-    getHeaders(url) {
-        return { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/" };
+    restoreSavedCookie() {
+        var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
+        var manual = String(this.readUiPreference("pandatv_manual_cookie") || "").trim();
+        // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
+        this._cookie = mergeCookies(saved || manual);
+        this._loggedIn = false;
+        return this._cookie;
     }
 
-    // Headers the stream CDN gets. They never include the login cookie.
-    streamHeaders() {
-        return { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Origin: this.siteUrl };
-    }
-
-    // The login cookie goes only to the CHZZK API host.
-    apiHeaders() {
-        const headers = { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Accept: "application/json" };
-        const aut = this.pref("nid_aut"), ses = this.pref("nid_ses");
-        if (aut || ses) {
-            if (!aut || !ses) throw new Error("NID_AUT와 NID_SES를 둘 다 입력하거나 둘 다 비워 주세요.");
-            if (!/^[^\s;,"']+$/.test(aut) || !/^[^\s;,"']+$/.test(ses))
-                throw new Error("쿠키 값에 공백이나 ; , 따옴표가 들어 있습니다. 값만 붙여 넣어 주세요.");
-            headers.Cookie = `NID_AUT=${aut}; NID_SES=${ses}`;
+    setSessionCookie(cookieStr, persist) {
+        // 새 웹뷰에서 받은 쿠키는 이전 세션과 합치지 않는다.
+        // 만료된 쿠키 이름이 남아 서버 인증을 방해하는 문제를 방지한다.
+        var cleaned = mergeCookies(cookieStr);
+        this._cookie = cleaned;
+        this._loggedIn = false; // 서버 응답에서 인증 성공을 확인하기 전까지 미검증 상태
+        if (persist !== false) {
+            this.writePreferenceValue("pandatv_session_cookie", cleaned);
         }
-        return headers;
+    }
+
+    invalidateSession() {
+        this._cookie = "";
+        this._loggedIn = false;
+        this.writePreferenceValue("pandatv_session_cookie", "");
+        this._cache = null;
+    }
+
+    withCookie(headers) {
+        if (!this._cookie) this.restoreSavedCookie();
+        var out = Object.assign({}, headers || {});
+        if (this._cookie) out["Cookie"] = this._cookie;
+        return out;
+    }
+
+    async collectHostCookies() {
+        var collected = [];
+        if (typeof this.client.getCookies === "function") {
+            var targets = [SITE, API, "https://pandalive.co.kr"];
+            for (var i = 0; i < targets.length; i++) {
+                try {
+                    var c = await this.client.getCookies(targets[i]);
+                    if (c) collected.push(String(c));
+                } catch (e) {}
+            }
+        }
+        return mergeCookies.apply(null, collected);
+    }
+
+    extractWebViewCookie(res) {
+        if (!res) return "";
+        var direct = res.cookie || res.cookies ||
+            (res.headers && (res.headers.Cookie || res.headers.cookie || res.headers["Set-Cookie"] || res.headers["set-cookie"])) || "";
+        if (Array.isArray(direct)) {
+            var parts = [];
+            for (var i = 0; i < direct.length; i++) {
+                var item = direct[i];
+                if (typeof item === "string") parts.push(item.split(";")[0]);
+                else if (item && item.name) parts.push(item.name + "=" + String(item.value || ""));
+            }
+            return mergeCookies.apply(null, parts);
+        }
+        if (direct && typeof direct === "object") {
+            if (direct.name) return String(direct.name) + "=" + String(direct.value || "");
+            var pairs = [];
+            var keys = Object.keys(direct);
+            for (var j = 0; j < keys.length; j++) {
+                if (direct[keys[j]] != null) pairs.push(keys[j] + "=" + String(direct[keys[j]]));
+            }
+            return mergeCookies.apply(null, pairs);
+        }
+        return mergeCookies(String(direct || "").split(/,(?=[^;,]+=)/).join(";"));
+    }
+
+    // WebView 결과의 쿠키를 우선 사용한다. HTTP Client 쿠키 저장소는
+    // WebView와 별개일 수 있으므로 직접 쿠키가 없을 때만 보조 수단으로 사용한다.
+    async openWebViewLogin(targetUrl) {
+        var url = targetUrl || LOGIN_URL;
+        if (typeof WebView === "undefined" || !WebView || typeof WebView.open !== "function") {
+            throw new Error("이 Mangayomi 앱에서는 웹뷰 로그인을 쓸 수 없습니다. 검색창에 «계정 아이디 비밀번호» 또는 «쿠키 » 다음에 Cookie 값을 입력해 저장해 주세요.");
+        }
+
+        var res = await WebView.open({
+            url: url,
+            userAgent: UA,
+            title: "PandaTV 로그인",
+        });
+
+        var directCookie = this.extractWebViewCookie(res);
+        var hostCookie = "";
+        if (!directCookie) hostCookie = await this.collectHostCookies();
+
+        var freshCookie = directCookie || hostCookie;
+        if (!freshCookie) {
+            throw new Error("웹뷰 로그인 쿠키를 확장에서 가져오지 못했습니다. 웹뷰에서 로그인을 완료한 뒤 닫았는지 확인해 주세요. 쿠키 값은 로그로 출력하지 않습니다.");
+        }
+
+        this.setSessionCookie(freshCookie, true);
+        this.restoreSavedCookie();
+        this._cache = null;
+        return true;
+    }
+
+    async ensureLoggedIn(nick, force) {
+        if (!force) {
+            this.restoreSavedCookie();
+            if (this._cookie) return true;
+        }
+        this._cache = null;
+        if (this.hasCredentials()) {
+            await this.loginWithCredentials();
+            return true;
+        }
+        var ok = await this.openWebViewLogin(LOGIN_URL);
+        if (!ok) throw new Error(lockedMessage("login", nick));
+        return true;
+    }
+
+    hasCredentials() {
+        return !!(this.readPreferenceValue("pandatv_id") && this.readPreferenceValue("pandatv_pw"));
+    }
+
+    // 사이트 로그인 요청(POST /v1/member/login: id, pw, idSave, recaptcha)과 같은 형태로 보낸다.
+    // 응답의 Set-Cookie를 세션으로 저장한다. 비밀번호는 어떤 메시지에도 넣지 않는다.
+    async loginWithCredentials() {
+        var id = String(this.readPreferenceValue("pandatv_id") || "");
+        var pw = String(this.readPreferenceValue("pandatv_pw") || "");
+        if (!id || !pw) throw new Error("저장된 계정이 없습니다. 검색창에 «계정 아이디 비밀번호»를 입력해 주세요.");
+        this._lastTry = Date.now();
+        var headers = {
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Origin": SITE,
+            "Referer": SITE + "/",
+            "User-Agent": UA,
+            "X-Device-Info": JSON.stringify({ t: "webPc", v: "1.0", ui: "0", ck: { sessKeyAsp: "" } }),
+        };
+        var res;
+        try {
+            res = await this.client.post(API + "/v1/member/login", headers, formBody({ id: id, pw: pw, idSave: "Y", recaptcha: "" }));
+        } catch (e) {
+            throw new Error("PandaTV 로그인 요청이 연결되지 않았습니다. 네트워크를 확인하고 다시 시도해 주세요.");
+        }
+        var status = res && res.statusCode ? res.statusCode : 0;
+        var data = null;
+        try { data = JSON.parse(String((res && res.body) || "")); } catch (e) { data = null; }
+        if (!data || typeof data !== "object") throw new Error("PandaTV 로그인 응답을 읽지 못했습니다 (HTTP " + status + ").");
+        var hdr = (res && res.headers) || {};
+        var cookie = cookiesFromSetCookie(hdr["set-cookie"] || hdr["Set-Cookie"] || "");
+        this._loginNote = [
+            "로그인 응답: HTTP " + status + ", result=" + String(data.result),
+            "받은 쿠키 이름: " + (cookieNames(cookie).join(", ") || "없음"),
+            "응답 항목: " + (keysSummary(data) || "없음"),
+        ];
+        if (data.result === false) {
+            var code = data.errorData && data.errorData.code ? " [" + data.errorData.code + "]" : "";
+            throw new Error("PandaTV 로그인 실패: " + (data.message ? String(data.message) : "알 수 없는 오류") + code);
+        }
+        if (!cookieValue(cookie, "sessKey")) {
+            throw new Error("로그인 응답에 sessKey 쿠키가 없습니다. " + this._loginNote.slice(1).join(" / "));
+        }
+        if (!cookieValue(cookie, "userLoginIdx")) {
+            var idx = findIdx(data, 0);
+            if (idx) cookie = mergeCookies(cookie, "userLoginIdx=" + idx);
+        }
+        this.setSessionCookie(cookie, true);
+        this.writePreferenceValue("pandatv_login_at", String(Date.now()));
+        this._loginError = "";
+        this._cache = null;
+        return true;
+    }
+
+    // 저장된 계정이 있으면, 세션이 없거나 6시간 넘었을 때 다시 로그인한다. 실패해도 10분간은 재시도하지 않는다.
+    async refreshSession() {
+        if (!this.hasCredentials()) return;
+        var at = parseInt(this.readPreferenceValue("pandatv_login_at") || "0", 10) || 0;
+        var stale = !this._cookie || Date.now() - at > 6 * 3600 * 1000;
+        if (!stale) return;
+        if (Date.now() - (this._lastTry || 0) < 600000) return;
+        try {
+            await this.loginWithCredentials();
+        } catch (e) {
+            this._loginError = String(e && e.message ? e.message : e);
+        }
+    }
+
+    // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
+    getHeaders(url) {
+        // 설치 직후에도 호출되므로 저장소를 읽지 않는다.
+        return { "User-Agent": UA };
+    }
+
+    onTv() {
+        try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
+    }
+
+    apiHeaders(referer) {
+        var h = this.withCookie({
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Origin": SITE,
+            "Referer": referer || (SITE + "/"),
+            "User-Agent": UA,
+        });
+        var info = deviceInfo(h["Cookie"]);
+        if (info) h["X-Device-Info"] = info;
+        return h;
+    }
+
+    playHeaders(userId) {
+        return this.withCookie({
+            "Accept": "*/*",
+            "Origin": SITE,
+            "Referer": SITE + "/play/" + userId + "/",
+            "User-Agent": UA,
+        });
+    }
+
+    async apiPost(path, fields, referer) {
+        var res;
+        try {
+            res = await this.client.post(API + path, this.apiHeaders(referer), formBody(fields));
+        } catch (e) {
+            throw new Error("PandaTV가 응답하지 않습니다(연결 문제). 네트워크를 확인하고 다시 시도를 눌러주세요.");
+        }
+        var text = String((res && res.body) || "");
+        var status = res && res.statusCode ? res.statusCode : 0;
+        if (status === 444) throw new Error("PandaTV가 연결을 닫았습니다. 다시 시도를 눌러주세요.");
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) { data = null; }
+        if (!data || typeof data !== "object") {
+            if (status >= 400) throw new Error("PandaTV가 오류 " + status + "(으)로 응답했습니다. 다시 시도를 눌러주세요.");
+            throw new Error("PandaTV가 데이터 대신 웹페이지를 반환했습니다. 다시 시도를 눌러주세요.");
+        }
+        if (status === 429 || /너무 많은 요청/.test(String(data.message || ""))) {
+            throw new Error("PandaTV에 요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도를 눌러주세요.");
+        }
+        return data;
+    }
+
+    async getText(url, headers) {
+        try {
+            var res = await this.client.get(url, this.withCookie(headers || { "Accept": "*/*" }));
+            return { status: res && res.statusCode ? res.statusCode : 0, body: String((res && res.body) || "") };
+        } catch (e) {
+            return { status: 0, body: "" };
+        }
+    }
+
+    pick(filters, name, fallback) {
+        var value = fallback;
+        (filters || []).forEach(function (f) {
+            if (!f || f.type_name !== "SelectFilter" || f.name !== name) return;
+            var opt = (f.values || [])[f.state || 0];
+            if (opt) value = opt.value;
+        });
+        return value;
+    }
+
+    // 전체 목록은 약 200개 안팎이므로 한 번에 가져온 뒤 페이지로 나눈다.
+    // 그래야 카테고리나 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
+    // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
+    async fetchLives(sort, path) {
+        var endpoint = path || "/v1/live/index";
+        this.restoreSavedCookie();
+        await this.refreshSession();
+        this.restoreSavedCookie();
+        var key = sort || "user";
+        var now = Date.now();
+        if (this._cache && this._cache.key === key && now - this._cache.at < 20000) return this._cache.list;
+        var params = sortParams(key);
+        var out = [];
+        var seen = {};
+        var offset = 0;
+        var total = 1;
+        var rawCount = 0;
+        var firstKeys = "";
+        while (offset < total && offset < 2000) {
+            var data;
+            try {
+                data = await this.apiPost(endpoint, {
+                    orderBy: params.orderBy,
+                    onlyNewBj: params.onlyNewBj,
+                    onlyRealTimeYN: params.onlyRealTimeYN,
+                    globalSortYN: "N",
+                    subtitleSortYN: "N",
+                    limit: "100",
+                    offset: String(offset),
+                }, SITE + "/live");
+            } catch (e) {
+                // 새 주소가 응답하지 않으면 예전 주소로 한 번 더 시도한다.
+                if (endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
+                throw e;
+            }
+            if (data.result === false) {
+                var code = data && data.errorData && data.errorData.code;
+                var loginRequired = code === "needLogin" || /로그인/.test(String(data.message || ""));
+                if (loginRequired) {
+                    if (this._fetchLoginRetry) {
+                        this._fetchLoginRetry = false;
+                        this.invalidateSession();
+                        throw new Error("PandaTV 로그인 세션이 유효하지 않습니다. 다시 로그인해 주세요.");
+                    }
+                    this._fetchLoginRetry = true;
+                    try {
+                        await this.ensureLoggedIn("", true);
+                        this._cache = null;
+                        return await this.fetchLives(sort, endpoint);
+                    } finally {
+                        this._fetchLoginRetry = false;
+                    }
+                }
+                if (endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
+                throw new Error(data.message ? String(data.message) : "PandaTV에서 목록을 가져오지 못했습니다. 다시 시도를 눌러주세요.");
+            }
+            var list = data.list || [];
+            var page = data.page || {};
+            if (page.total != null) total = page.total;
+            if (!list.length) break;
+            rawCount += list.length;
+            if (!firstKeys && list[0] && typeof list[0] === "object") firstKeys = Object.keys(list[0]).join(",");
+            for (var i = 0; i < list.length; i++) {
+                var id = list[i] && list[i].userId;
+                if (!id || seen[id]) continue;
+                seen[id] = true;
+                out.push(list[i]);
+            }
+            offset += list.length;
+        }
+        if (!out.length) {
+            var note = "[" + endpoint + "] 받은 항목 " + rawCount + "개" + (firstKeys ? ", 항목 키: " + firstKeys : "");
+            if (endpoint !== "/v1/live") {
+                this._diag = note;
+                return await this.fetchLives(sort, "/v1/live");
+            }
+            throw new Error("PandaTV 목록이 비어 있습니다. " + (this._diag ? this._diag + " / " : "") + note);
+        }
+        // 사이트는 유료 «listUp» 방송을 시청자 수가 적어도 맨 위에 고정한다.
+        // 인기순과 최신순은 실제 순서를 따르며, 해당 항목은 사라지지 않고 맨 뒤로 보낸다.
+        var organic = [];
+        var pin = [];
+        for (var j = 0; j < out.length; j++) {
+            if (out[j].listUp) pin.push(out[j]);
+            else organic.push(out[j]);
+        }
+        out = organic.concat(pin);
+        this._cache = { key: key, at: now, list: out };
+        if (!this._byId) this._byId = {};
+        if (!this._byIdAt) this._byIdAt = {};
+        for (var k = 0; k < out.length; k++) {
+            this._byId[out[k].userId] = out[k];
+            this._byIdAt[out[k].userId] = now;
+        }
+        return out;
+    }
+
+    cached(userId) {
+        var it = this._byId && this._byId[userId];
+        if (!it) return null;
+        if (Date.now() - (this._byIdAt[userId] || 0) > 120000) return null;
+        return it;
+    }
+
+    async bj(userId) {
+        var data = await this.apiPost("/v1/member/bj", { userId: userId }, SITE + "/play/" + userId);
+        if (!data || data.result === false || !data.bjInfo || !data.bjInfo.idx) return null;
+        return data.bjInfo;
+    }
+
+    // idx는 사이트 플레이어가 /v1/live/play로 보내는 값이다. 해당 ID가 없다는
+    // 응답이 오면 주소에 있는 아이디로 다시 시도한다.
+    // 차단/제한 응답(19+, 비밀번호, 팬 전용, IP 차단)인 경우에는 재시도하지 않는다.
+    async play(userId, idx) {
+        var data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(idx || userId) }, SITE + "/play/" + userId);
+        var code = data && data.errorData && data.errorData.code;
+        var missing = data && data.result === false && !code && /유저 정보/.test(String(data.message || ""));
+        if (missing && idx && String(idx) !== String(userId)) {
+            data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(userId) }, SITE + "/play/" + userId);
+        }
+        if (code === "needLogin") {
+            if (this._playLoginRetry) {
+                this._playLoginRetry = false;
+                this.invalidateSession();
+                throw new Error("PandaTV 로그인 세션이 유효하지 않습니다. 다시 로그인해 주세요.");
+            }
+            this._playLoginRetry = true;
+            try {
+                await this.ensureLoggedIn(userId, true);
+                data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(idx || userId) }, SITE + "/play/" + userId);
+            } finally {
+                this._playLoginRetry = false;
+            }
+            if (data && data.errorData && data.errorData.code === "needLogin") {
+                this.invalidateSession();
+                throw new Error("새로 로그인했지만 PandaTV가 인증을 승인하지 않았습니다. 웹뷰 로그인 상태를 확인해 주세요.");
+            }
+        }
+        return data || {};
+    }
+
+    page(items, page, notice) {
+        var n = page > 0 ? page : 1;
+        var start = (n - 1) * PER_PAGE;
+        var slice = items.slice(start, start + PER_PAGE);
+        var cards = slice.map(cardOf);
+        if (n === 1 && notice) {
+            cards.unshift({
+                name: notice,
+                imageUrl: "",
+                link: "/play/diag",
+            });
+        }
+        return {
+            list: cards,
+            hasNextPage: start + PER_PAGE < items.length,
+        };
+    }
+
+    openable(items, category) {
+        return items.filter(function (it) {
+            if (!it || !it.userId || lockedReason(it)) return false;
+            // «성인»은 카테고리가 adt이거나 19+ 표시(isAdult)가 있는 방송 모두.
+            // 19+ 방송이어도 카테고리는 다른 값일 수 있기 때문.
+            if (category === "adt") return it.category === "adt" || it.isAdult === true;
+            if (category && it.category !== category) return false;
+            return true;
+        });
+    }
+
+    filteredNote(lives) {
+        var f = lives[0] || {};
+        return "서버가 준 방송 " + lives.length + "개가 모두 제외되었습니다 (첫 항목 type=" + String(f.type) +
+            ", isAdult=" + String(f.isAdult) + ", isPw=" + String(f.isPw) + ").";
+    }
+
+    async getPopular(page) {
+        var prefs = this.tabPrefs;
+        var lives = await this.fetchLives(prefs.popSort);
+        var list = this.openable(lives, prefs.popCat);
+        if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
+        return this.page(list, page);
+    }
+
+    async getLatestUpdates(page) {
+        var prefs = this.tabPrefs;
+        var lives = await this.fetchLives(prefs.latestSort);
+        var list = this.openable(lives, prefs.latestCat);
+        if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
+        return this.page(list, page);
+    }
+
+    async channelResult(userId) {
+        var info = await this.bj(userId);
+        if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
+        var nick = String(info.nick || userId).trim();
+        var known = this.cached(userId);
+        if (known) return { list: [cardOf(known)], hasNextPage: false };
+        return {
+            list: [{
+                name: nick + " · 채널",
+                imageUrl: info.thumbUrl || "",
+                link: "/play/" + userId,
+            }],
+            hasNextPage: false,
+        };
+    }
+
+    // 검색창에 «진단»을 입력하면 목록 상태를 카드로 보여 준다. 쿠키 값은 표시하지 않는다.
+    async diagResult(extraLines) {
+        var lives = await this.fetchLives("user");
+        var cookie = this._cookie || "";
+        var names = cookie.split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
+        var reasons = {};
+        var types = {};
+        var adult = 0;
+        var adt = 0;
+        var open = 0;
+        for (var i = 0; i < lives.length; i++) {
+            var it = lives[i];
+            var r = lockedReason(it);
+            if (r) reasons[r] = (reasons[r] || 0) + 1; else open++;
+            var t = String(it.type);
+            types[t] = (types[t] || 0) + 1;
+            if (it.isAdult === true) adult++;
+            if (it.category === "adt") adt++;
+        }
+        function pairs(o) {
+            var k = Object.keys(o);
+            return k.length ? k.map(function (x) { return x + " " + o[x]; }).join(", ") : "없음";
+        }
+        var prefs = this.tabPrefs;
+        var lines = (extraLines || []).concat([
+            "진단: 서버가 준 방송 " + lives.length + "개, 표시 가능 " + open + "개",
+            "제외 사유: " + pairs(reasons),
+            "19+ 표시(isAdult) " + adult + "개 / 성인 카테고리 " + adt + "개",
+            "type 값: " + pairs(types),
+            "인기 탭 설정: " + sortName(prefs.popSort) + " / " + categoryName(prefs.popCat),
+            "최신 탭 설정: " + sortName(prefs.latestSort) + " / " + categoryName(prefs.latestCat),
+            "쿠키 이름: " + (names.length ? names.join(", ") : "없음"),
+            "userLoginIdx 쿠키: " + (cookieValue(cookie, "userLoginIdx") ? "있음" : "없음") + " / sessKey 쿠키: " + (cookieValue(cookie, "sessKey") ? "있음" : "없음"),
+            "X-Device-Info 전송: " + (deviceInfo(cookie) ? "예" : "아니오"),
+            "수동 쿠키 설정: " + (this.readUiPreference("pandatv_manual_cookie") ? "있음" : "없음") +
+                " / 저장된 로그인 세션: " + (this.readPreferenceValue("pandatv_session_cookie") ? "있음" : "없음") +
+                " / WebView.open: " + ((typeof WebView !== "undefined" && WebView && typeof WebView.open === "function") ? "사용 가능" : "사용 불가"),
+            "계정 저장: " + (this.hasCredentials() ? "있음" : "없음") + " / 마지막 로그인: " + this.loginAgeText() +
+                (this._loginError ? " / 최근 자동 로그인 오류: " + this._loginError : ""),
+        ]);
+        return {
+            list: lines.map(function (line) { return { name: line, imageUrl: "", link: "/play/diag" }; }),
+            hasNextPage: false,
+        };
+    }
+
+    loginAgeText() {
+        var at = parseInt(this.readPreferenceValue("pandatv_login_at") || "0", 10) || 0;
+        if (!at) return "기록 없음";
+        var min = Math.max(0, Math.round((Date.now() - at) / 60000));
+        return min < 60 ? min + "분 전" : Math.round(min / 60) + "시간 전";
+    }
+
+    // 검색창에 «계정 아이디 비밀번호»를 입력하면 저장하고 바로 로그인한다. 계정 정보는 이 앱에만 저장된다.
+    async saveAccountResult(id, pw) {
+        this.writePreferenceValue("pandatv_id", id);
+        this.writePreferenceValue("pandatv_pw", pw);
+        if (!this.hasCredentials()) throw new Error("계정을 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        await this.loginWithCredentials();
+        return this.diagResult(this._loginNote);
+    }
+
+    deleteAccountResult() {
+        this.writePreferenceValue("pandatv_id", "");
+        this.writePreferenceValue("pandatv_pw", "");
+        this.writePreferenceValue("pandatv_login_at", "");
+        this.invalidateSession();
+        return { list: [{ name: "저장된 계정과 로그인 세션을 삭제했습니다.", imageUrl: "", link: "/play/diag" }], hasNextPage: false };
+    }
+
+    // 검색창에 «쿠키 이름=값; 이름=값…»을 입력하면 로그인 쿠키로 저장한다. 값은 화면에 표시하지 않는다.
+    async saveCookieResult(raw) {
+        var cookie = mergeCookies(raw);
+        if (!cookieValue(cookie, "sessKey")) {
+            throw new Error("입력한 쿠키에 sessKey가 없습니다. PC 브라우저 요청 헤더의 Cookie 값 전체를 붙여 넣어 주세요.");
+        }
+        this.setSessionCookie(cookie, true);
+        if (!this.readPreferenceValue("pandatv_session_cookie")) {
+            throw new Error("쿠키를 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        }
+        this._cache = null;
+        return this.diagResult();
+    }
+
+    // 검색창에 «로그인»을 입력하면 웹뷰 로그인 창을 열고, 끝나면 상태를 보여 준다.
+    async loginResult() {
+        if (this.hasCredentials()) {
+            await this.loginWithCredentials();
+            return this.diagResult(this._loginNote);
+        }
+        await this.ensureLoggedIn("", true);
+        return this.diagResult();
+    }
+
+    async search(query, page, filters) {
+        var text = String(query || "").trim();
+        if (text === "진단") return this.diagResult();
+        var cm = text.match(/^쿠키\s*[:：]?\s*([\s\S]+)$/);
+        if (cm) return this.saveCookieResult(cm[1]);
+        if (text === "로그인") return this.loginResult();
+        if (text === "계정삭제") return this.deleteAccountResult();
+        var am = text.match(/^계정\s+(\S+)\s+(\S+)$/);
+        if (am) return this.saveAccountResult(am[1], am[2]);
+        var fromLink = userFrom(text);
+        if (fromLink) return this.channelResult(fromLink);
+        var sort = this.pick(filters, "정렬", "user");
+        var category = this.pick(filters, "카테고리", "");
+        var notice = page === 1 ? this.applyTabSave(filters, sort, category) : "";
+        var lives = await this.fetchLives(sort);
+        if (text) {
+            var qExact = text.toLowerCase();
+            var exact = lives.filter(function (it) {
+                var nick = String(it.userNick || "").trim();
+                var id = String(it.userId || "").trim();
+                return nick === text || nick.toLowerCase() === qExact || id.toLowerCase() === qExact;
+            });
+            if (exact.length) {
+                return this.page(exact, page, notice);
+            }
+        }
+        var list = this.openable(lives, category);
+        if (text) {
+            var q = text.toLowerCase();
+            list = list.filter(function (it) {
+                var nick = String(it.userNick || "").toLowerCase();
+                var id = String(it.userId || "").toLowerCase();
+                return nick.indexOf(q) >= 0 || id.indexOf(q) >= 0;
+            });
+        }
+        if (!list.length && category === "adt") {
+            var adultLocked = lives.some(function (it) { return it.category === "adt" && lockedReason(it); });
+            if (adultLocked) {
+                throw new Error("성인 카테고리의 19+ 방송은 열 수 없습니다: 계정과 본인인증이 필요합니다. 잠금 해제를 지원하지 않습니다.");
+            }
+        }
+        if (!list.length && text && /^[A-Za-z0-9_]{2,32}$/.test(text)) {
+            var info = await this.bj(text);
+            if (info) return this.channelResult(text);
+        }
+        return this.page(list, page, notice);
+    }
+
+    async loadRoom(userId) {
+        if (!userId) throw new Error("인식할 수 없는 PandaTV 링크입니다.");
+        var info = await this.bj(userId);
+        if (!info) throw new Error("PandaTV에 존재하지 않는 BJ입니다(«" + userId + "»).");
+        var nick = String(info.nick || userId).trim();
+        var known = this.cached(userId);
+        var play = null;
+        if (known && lockedReason(known)) {
+            play = { media: known, result: false };
+        } else {
+            play = await this.play(userId, info.idx);
+        }
+        var media = (play && play.media) || known || {};
+        var title = String(media.title || info.channelTitle || nick).trim();
+        return { userId: userId, info: info, play: play, media: media, nick: nick, title: title, known: known };
+    }
+
+    // 방송 회차 번호. 서재에서 새로고침할 때 «꺼져 있다가 켜짐»을 확인하면 새 번호를 만들어
+    // 새 에피소드로 보이게 한다. 방송이 꺼져도 번호는 유지해서 «종료»가 새 에피소드로 잡히지 않게 한다.
+    // 네트워크 차단 등으로 상태를 확신할 수 없을 때는 번호를 바꾸지 않는다.
+    broadcastId(userId, isLive, certain) {
+        var key = "pandatv_sess_" + userId;
+        var st = null;
+        try { st = JSON.parse(this.readPreferenceValue(key) || "null"); } catch (e) { st = null; }
+        if (!st || typeof st !== "object") st = null;
+        if (!certain) return st && st.id ? String(st.id) : "0";
+        if (isLive) {
+            if (!st || !st.live) {
+                st = { id: Date.now().toString(36), live: true };
+                this.writePreferenceValue(key, JSON.stringify(st));
+            }
+            return String(st.id);
+        }
+        if (st && st.live) {
+            st.live = false;
+            this.writePreferenceValue(key, JSON.stringify(st));
+        }
+        return st && st.id ? String(st.id) : "0";
+    }
+
+    async getDetail(url) {
+        var userId = userFrom(url) || String(url || "").replace(/^\/+|\/+$/g, "");
+        var room = await this.loadRoom(userId);
+        var media = room.media || {};
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(media) || lockedReason(room.known);
+        if (reason === "login") {
+            try {
+                await this.ensureLoggedIn(room.nick, true);
+                room = await this.loadRoom(userId);
+                media = room.media || {};
+                play = room.play || {};
+                reason = gateOf(play) || lockedReason(media) || lockedReason(room.known);
+            } catch (e) {}
+        }
+        var blocked = isBlocked(play);
+        var offline = !blocked && !reason && isOffline(play);
+        if (!offline && !reason && !blocked && play.result === true && media.isLive !== true && !playlistUrl(play)) offline = true;
+        var recording = media.liveType === "rec" || media.onAirType === "rec" || (room.known && (room.known.liveType === "rec" || room.known.onAirType === "rec"));
+        var listedLive = !!(room.known && room.known.isLive === true);
+        var live = !reason && !offline && (media.isLive === true || listedLive || (!!playlistUrl(play) && play.result !== false));
+        var lines = [];
+        if (reason) lines.push(lockedMessage(reason, room.nick));
+        else if (offline) lines.push(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        else if (blocked && listedLive) lines.push("목록에는 있지만 PandaTV가 이 네트워크를 차단해 영상을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        else if (blocked) lines.push("PandaTV가 이 네트워크를 차단해 방송 상태를 가져오지 못했습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        else if (recording) lines.push("실시간 생방송이 아닌 녹화방송 송출 중입니다.");
+        else lines.push("현재 방송 중");
+        if (room.title && room.title !== room.nick) lines.push(room.title);
+        if (media.user != null) lines.push(media.user + "명 시청 중");
+        lines.push(categoryName(media.category));
+        lines.push(room.nick + " (" + userId + ")");
+        if (room.info.channelDesc) lines.push(String(room.info.channelDesc).trim());
+        var genre = [];
+        function addGenre(name) {
+            var n = String(name || "").trim();
+            if (!n) return;
+            for (var i = 0; i < genre.length; i++) {
+                if (genre[i].toLowerCase() === n.toLowerCase()) return;
+            }
+            genre.push(n);
+        }
+        addGenre(room.nick);
+        addGenre(categoryName(media.category));
+        if (media.newBjYN === "Y") addGenre("NEW BJ");
+        if (media.latencyMode === "RT") addGenre("LIVE+");
+        var chapterName = String(room.title || room.nick || "방송").trim();
+        if (reason) chapterName += " (열 수 없음)";
+        else if (offline) chapterName += " (오프라인)";
+        else if (!blocked && recording) chapterName += " (녹화방송)";
+        var image = media.ivsThumbnail || media.thumbUrl || room.info.thumbUrl || "";
+        var sid = this.broadcastId(userId, live && !reason, !(blocked && !live));
+        var chapter = { name: chapterName, url: "/play/" + userId + "?b=" + sid };
+        if (image) chapter.thumbnailUrl = image;
+        var adultRoom = media.isAdult === true || !!(room.known && room.known.isAdult === true);
+        return {
+            name: (adultRoom ? "[19+] " : "") + room.nick,
+            imageUrl: image,
+            link: "/play/" + userId,
+            description: lines.join("\n\n"),
+            genre: genre,
+            author: room.nick,
+            status: live && !reason ? 0 : 5,
+            chapters: [chapter],
+        };
+    }
+
+    async readVariants(url, headers) {
+        var headed = await this.getText(url, headers);
+        if (headed.body.indexOf("#EXTM3U") !== -1) return { body: headed.body, headers: headers };
+        // CDN이 Referer나 User-Agent를 거부하면 헤더 없이 다시 시도함: TV에서는
+        // 어차피 해당 헤더가 전송되지 않기 때문.
+        var bare = await this.getText(url, { "Accept": "*/*" });
+        if (bare.body.indexOf("#EXTM3U") !== -1) return { body: bare.body, headers: { "Accept": "*/*" } };
+        var status = headed.status || bare.status;
+        throw new Error(status ? ("방송 재생목록이 응답하지 않습니다 (" + status + ").") : "방송 재생목록이 응답하지 않습니다. 다시 시도를 눌러주세요.");
+    }
+
+    async streamsFor(room) {
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason === "login") {
+            await this.ensureLoggedIn(room.nick, true);
+            room = await this.loadRoom(room.userId);
+            play = room.play || {};
+            reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        }
+        if (reason) throw new Error(lockedMessage(reason, room.nick));
+        if (isBlocked(play)) {
+            throw new Error("PandaTV가 이 네트워크를 차단해 방송을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        }
+        if (isOffline(play) || play.media && play.media.isLive === false) {
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var src = playlistUrl(play);
+        if (!src) {
+            if (play.result === false) {
+                var msg = String(play.message || "").trim();
+                throw new Error(msg ? ("PandaTV가 이 방송을 열지 못합니다 (" + msg + ").") : (room.nick + " 님은 현재 방송 중이 아닙니다."));
+            }
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var headers = this.playHeaders(room.userId);
+        var read = await this.readVariants(src, headers);
+        var variants = playlistVariants(read.body, src);
+        var usedHeaders = read.headers;
+        if (!variants.length) {
+            if (read.body.indexOf("#EXTINF") === -1) throw new Error("PandaTV가 동영상 재생목록을 반환하지 않았습니다.");
+            // 읽은 파일은 단 한 번 재생에만 유효할 수 있으므로 플레이어용 새 주소를 다시 요청함.
+            var again = await this.play(room.userId, room.info.idx);
+            var reason2 = gateOf(again);
+            if (reason2) throw new Error(lockedMessage(reason2, room.nick));
+            if (isOffline(again)) throw new Error(room.nick + " 님이 방금 방송을 종료했습니다.");
+            var fresh = playlistUrl(again);
+            if (!fresh) throw new Error(room.nick + " 님이 방금 방송을 종료했습니다.");
+            var height = (again.media && again.media.sizeHeight) || (room.media && room.media.sizeHeight) || 0;
+            return [{
+                url: fresh,
+                originalUrl: fresh,
+                quality: height ? (height + "p") : "최대",
+                headers: usedHeaders,
+            }];
+        }
+        var videos = [];
+        var seen = {};
+        for (var i = 0; i < variants.length; i++) {
+            if (!variants[i].url || seen[variants[i].url]) continue;
+            seen[variants[i].url] = true;
+            var item = {
+                url: variants[i].url,
+                originalUrl: variants[i].url,
+                quality: qualityLabel(variants[i]),
+                headers: usedHeaders,
+            };
+            if (variants[i].audio) item.audios = [{ file: variants[i].audio, label: "오디오" }];
+            videos.push(item);
+        }
+        if (!videos.length) throw new Error("PandaTV가 동영상 재생목록을 반환하지 않았습니다.");
+        return videos;
+    }
+
+    // TV에서는 브라우저가 Referer와 Origin을 보낼 수 없어 재생목록 CDN이 403을 반환하므로
+    // 확장이 직접 내려받지 않는다. 해당 헤더를 포함한 마스터 URL을 Samsung 플레이어가 연다.
+    // 휴대폰에서는 각 화질 변형을 직접 읽는다.
+    tvVideo(room) {
+        var play = room.play || {};
+        var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
+        if (reason) throw new Error(lockedMessage(reason, room.nick));
+        if (isBlocked(play)) {
+            throw new Error("PandaTV가 이 네트워크를 차단해 방송을 제공하지 않습니다. 다른 연결로 다시 시도할 수 있습니다.");
+        }
+        if (isOffline(play) || (play.media && play.media.isLive === false)) {
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var src = playlistUrl(play);
+        if (!src) {
+            if (play.result === false) {
+                var msg = String(play.message || "").trim();
+                throw new Error(msg ? ("PandaTV가 이 방송을 열지 못합니다 (" + msg + ").") : (room.nick + " 님은 현재 방송 중이 아닙니다."));
+            }
+            throw new Error(room.nick + " 님은 현재 방송 중이 아닙니다.");
+        }
+        var height = (play.media && play.media.sizeHeight) || (room.media && room.media.sizeHeight) || 0;
+        return {
+            url: src,
+            originalUrl: src,
+            quality: height ? (height + "p") : "최대",
+            headers: this.playHeaders(room.userId),
+        };
+    }
+
+    async getVideoList(url) {
+        var userId = userFrom(url) || String(url || "").replace(/^\/+|\/+$/g, "");
+        var room = await this.loadRoom(userId);
+        // TV에서는 마스터 항목 하나만 반환해 기본 플레이어가 재생목록, 변형, 세그먼트 요청에
+        // Referer와 Origin을 실어 가장 높은 화질로 시작하게 한다.
+        // 휴대폰에서는 가장 높은 화질이 첫 번째로 오며 다른 화질도 선택할 수 있다. 자동 없음.
+        if (this.onTv()) return [this.tvVideo(room)];
+        return this.streamsFor(room);
+    }
+
+    getFilterList() {
+        function opt(pairs) {
+            var out = [];
+            for (var i = 0; i < pairs.length; i++) {
+                out.push({ type_name: "SelectOption", name: pairs[i][1], value: pairs[i][0] });
+            }
+            return out;
+        }
+        return [
+            {
+                type_name: "HeaderFilter",
+                name: "인기/시청자 많은순은 시청자가 많은 방송 기준입니다. 최신순은 가장 최근에 시작한 방송입니다. 사이트 추천순, LIVE+, NEW BJ는 사이트의 정렬 필터이며, 카테고리는 사이트가 공개하는 분류입니다. BJ 이름이 첫 번째 태그로 표시되며, 누르거나 검색하거나 /play/… 링크를 붙여넣으면 채널로 이동합니다. 로그인 필요 시 웹뷰 로그인을 시도합니다.",
+            },
+            { type_name: "SelectFilter", name: "정렬", state: 0, values: opt(SORTS) },
+            { type_name: "SelectFilter", name: "카테고리", state: 0, values: opt(CATEGORIES) },
+            { type_name: "SelectFilter", name: "인기/최신 탭 저장", state: 0, values: opt(TAB_SAVE_OPTIONS) },
+        ];
     }
 
     getSourcePreferences() {
         return [
             {
-                key: "show_adult",
-                checkBoxPreference: {
-                    title: "19+ 방송·영상 표시",
-                    summary: "목록에 연령 제한 항목을 포함합니다 (재생에는 로그인 쿠키가 필요). 기본: 꺼짐",
-                    value: false
-                }
-            },
-            {
-                key: "vod_sort",
-                listPreference: {
-                    title: "채널 영상 정렬",
-                    summary: "%s",
-                    valueIndex: 0,
-                    entries: ["최신순", "인기순"],
-                    entryValues: ["LATEST", "POPULAR"]
-                }
-            },
-            {
-                key: "nid_aut",
+                key: "pandatv_manual_cookie",
                 editTextPreference: {
-                    title: "NID_AUT 쿠키 (선택)",
-                    summary: "연령 제한 콘텐츠 재생용. 기기에만 저장됩니다.",
-                    value: "", dialogTitle: "NID_AUT", dialogMessage: "chzzk.naver.com 로그인 후 브라우저 쿠키에서 복사"
-                }
+                    title: "수동 쿠키(Cookie)",
+                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 새 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
+                    value: "",
+                    dialogTitle: "PandaTV Cookie",
+                    dialogMessage: "name=value; name2=value2 형태로 입력하세요.",
+                    text: "",
+                },
             },
-            {
-                key: "nid_ses",
-                editTextPreference: {
-                    title: "NID_SES 쿠키 (선택)",
-                    summary: "NID_AUT와 함께 입력해야 합니다.",
-                    value: "", dialogTitle: "NID_SES", dialogMessage: "chzzk.naver.com 로그인 후 브라우저 쿠키에서 복사"
-                }
-            }
         ];
     }
-
-    async getText(url, headers) {
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const res = await this.client.get(url, headers);
-            if (res.statusCode >= 200 && res.statusCode < 300) return res.body;
-            if (![408, 429, 500, 502, 503, 504].includes(res.statusCode) || attempt === 1)
-                throw new Error(`요청 실패 (HTTP ${res.statusCode}).`);
-            await new Promise(r => setTimeout(r, 1000));
-        }
-    }
-
-    async api(path) {
-        const body = await this.getText(this.apiUrl + path, this.apiHeaders());
-        let json;
-        try { json = JSON.parse(utf8Fix(body)); }
-        catch { throw new Error("치지직 API 응답을 해석하지 못했습니다."); }
-        if (json && json.code !== undefined && Number(json.code) !== 200)
-            throw new Error(json.message || `치지직 API 오류 (${json.code}).`);
-        return json ? json.content : null;
-    }
-
-    channelLink(id) { return `/channel/${id}`; }
-
-    // ---- browse -----------------------------------------------------------
-
-    filterValue(filters, key, fallback) {
-        const f = (filters || []).find(x => x && x.type === key);
-        const v = f && f.values && f.values[f.state] ? f.values[f.state].value : undefined;
-        return v === undefined || v === null || v === "" ? fallback : v;
-    }
-
-    get vodSort() {
-        const v = this.pref("vod_sort");
-        return v === "POPULAR" || v === "1" ? "POPULAR" : "LATEST";
-    }
-
-    getPopular(page) {
-        const { popScope, popSort } = this.tabPrefs;
-        if (popScope === "following") return this.followingList("", page);
-        return this.liveList(popSort, page);
-    }
-
-    getLatestUpdates(page) {
-        const { latestScope, latestSort } = this.tabPrefs;
-        if (latestScope === "following") return this.followingList("", page);
-        return this.liveList(latestSort, page);
-    }
-
-    // Tries the requested sort first; an API that rejects it falls back to the popular list.
-    async fetchLives(sort, cursor) {
-        try {
-            return await this.api(`/service/v1/lives?size=${PAGE_SIZE}&sortType=${sort}${cursor}`);
-        } catch (e) {
-            if (sort === "POPULAR") throw e;
-            return this.api(`/service/v1/lives?size=${PAGE_SIZE}&sortType=POPULAR${cursor}`);
-        }
-    }
-
-    async liveList(sort, page, notice = "") {
-        if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
-        if (!/^[A-Z_]+$/.test(sort)) throw new Error("Bad sort.");
-        const store = new SharedPreferences();
-        let cursor = "";
-        if (page > 1) {
-            // The lives list pages by cursor, so each page stores the cursor for the next one.
-            cursor = store.getString(`lives_cursor_${sort}_${page}`, "");
-            if (!cursor) return { list: [], hasNextPage: false };
-        }
-        const content = await this.fetchLives(sort, cursor);
-        const rows = (content && content.data) || [];
-        const list = [], seen = new Set();
-        if (page === 1 && notice) {
-            list.push({
-                name: notice,
-                link: "/tab-notice",
-                imageUrl: ""
-            });
-        }
-        for (const row of rows) {
-            const card = this.liveCard(row);
-            if (!card || seen.has(card.link)) continue;
-            seen.add(card.link);
-            list.push(card);
-        }
-        const nextCursor = rows.length > 0 ? this.cursorQuery(content && content.page && content.page.next) : "";
-        if (nextCursor) store.setString(`lives_cursor_${sort}_${page + 1}`, nextCursor);
-        return { list, hasNextPage: !!nextCursor && list.length > 0 };
-    }
-
-    cursorQuery(next) {
-        if (!next || typeof next !== "object") return "";
-        return Object.keys(next)
-            .filter(k => /^[A-Za-z]+$/.test(k) && next[k] !== null && next[k] !== undefined)
-            .map(k => `&${k}=${encodeURIComponent(next[k])}`)
-            .join("");
-    }
-
-    // Last resort when the search endpoints find nothing: look for the nickname among the most-watched live streams.
-    async scanLives(q) {
-        const needle = q.toLowerCase(), found = [];
-        let cursor = "";
-        for (let i = 0; i < SCAN_PAGES; i++) {
-            let content;
-            try { content = await this.fetchLives("POPULAR", cursor); } catch { break; }
-            const rows = (content && content.data) || [];
-            for (const row of rows) {
-                const card = this.liveCard(row);
-                if (card && card.name.toLowerCase().includes(needle)) found.push(card);
-            }
-            cursor = rows.length ? this.cursorQuery(content && content.page && content.page.next) : "";
-            if (!cursor) break;
-        }
-        return found;
-    }
-
-    liveCard(row, live = row) {
-        const channel = row && row.channel;
-        if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) return null;
-        if (live && live.adult && !this.showAdult) return null;
-        return {
-            name: String(channel.channelName || "").trim() || channel.channelId,
-            link: this.channelLink(channel.channelId),
-            imageUrl: coverUrl(live && live.liveImageUrl) || coverUrl(channel.channelImageUrl)
-        };
-    }
-
-    getFilterList() {
-        return [
-            { type_name: "HeaderFilter", name: "검색어 없이 정렬을 고르면 생방송 목록이 정렬됩니다. 검색어를 넣으면 스트리머 닉네임(오프라인 포함)과 방송 제목을 함께 검색합니다. '팔로우 스트리머'는 설정에 NID_AUT/NID_SES가 필요하고, 검색어는 닉네임 필터로 쓰입니다." },
-            {
-                type_name: "SelectFilter", type: "scope", name: "보기", state: 0,
-                values: SCOPES.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
-            },
-            {
-                type_name: "SelectFilter", type: "live_sort", name: "생방송 정렬", state: 0,
-                values: LIVE_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
-            },
-            {
-                type_name: "SelectFilter", type: "tab_save", name: "인기/최신 탭 저장", state: 0,
-                values: TAB_SAVE_OPTIONS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
-            }
-        ];
-    }
-
-    channelCard(row) {
-        const channel = (row && row.channel) || row; // tolerate rows that are the channel itself
-        if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) return null;
-        return {
-            name: String(channel.channelName || "").trim() || channel.channelId,
-            link: this.channelLink(channel.channelId),
-            imageUrl: coverUrl(channel.channelImageUrl)
-        };
-    }
-
-    async search(query, page, filters) {
-        const q = String(query || "").trim();
-        const scope = this.filterValue(filters, "scope", "all");
-        const sort = this.filterValue(filters, "live_sort", "POPULAR");
-        const notice = page === 1 ? this.applyTabSave(filters, scope, sort) : "";
-
-        if (scope === "following") return this.followingList(q, page, notice);
-        if (!q) return this.liveList(sort, page, notice); // no keyword: browse live streams
-        if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
-
-        const offset = (page - 1) * PAGE_SIZE;
-        const keyword = encodeURIComponent(q);
-        const failed = e => ({ failed: e });
-        // Nicknames come from the channel search; broadcast titles from the live search (first page only).
-        const [channels, lives] = await Promise.all([
-            this.api(`/service/v1/search/channels?keyword=${keyword}&offset=${offset}&size=${PAGE_SIZE}`).catch(failed),
-            page === 1 ? this.api(`/service/v1/search/lives?keyword=${keyword}&offset=0&size=${PAGE_SIZE}`).catch(failed) : Promise.resolve(null)
-        ]);
-        if (channels.failed && (!lives || lives.failed)) throw channels.failed;
-
-        const channelRows = channels.failed ? [] : ((channels && channels.data) || []);
-        const liveRows = !lives || lives.failed ? [] : ((lives && lives.data) || []);
-        const list = [], seen = new Set();
-        if (page === 1 && notice) {
-            list.push({
-                name: notice,
-                link: "/tab-notice",
-                imageUrl: ""
-            });
-        }
-        const add = card => { if (card && !seen.has(card.link)) { seen.add(card.link); list.push(card); } };
-        for (const row of channelRows) add(this.channelCard(row));
-        for (const row of liveRows) add(this.liveCard(row, row.live));
-        if (page === 1 && !list.length) for (const card of await this.scanLives(q)) add(card);
-
-        return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
-    }
-
-    // Followed streamers of the logged-in account, live ones first. The keyword filters by nickname.
-    async followingList(q, page, notice = "") {
-        if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
-        if (!this.pref("nid_aut") || !this.pref("nid_ses"))
-            throw new Error("팔로우 스트리머를 보려면 확장 설정에 NID_AUT와 NID_SES를 입력해 주세요.");
-        const content = await this.api("/service/v1/channels/followings?page=0&size=505");
-        const rows = (content && (content.followingList || content.data)) || [];
-        const needle = q.toLowerCase();
-        const live = [], offline = [], seen = new Set();
-        for (const row of rows) {
-            const channel = (row && row.channel) || row;
-            const id = (row && row.channelId) || (channel && channel.channelId) || "";
-            if (!/^[0-9a-f]{32}$/.test(id) || seen.has(id)) continue;
-            const name = String((channel && channel.channelName) || "").trim() || id;
-            if (needle && !name.toLowerCase().includes(needle)) continue;
-            seen.add(id);
-            const isLive = !!((row.streamer && row.streamer.openLive) || (channel && channel.openLive));
-            (isLive ? live : offline).push({ name, link: this.channelLink(id), imageUrl: coverUrl(channel && channel.channelImageUrl) });
-        }
-        const all = live.concat(offline);
-        const start = (page - 1) * PAGE_SIZE;
-        const slice = all.slice(start, start + PAGE_SIZE);
-        if (page === 1 && notice) {
-            slice.unshift({
-                name: notice,
-                link: "/tab-notice",
-                imageUrl: ""
-            });
-        }
-        return { list: slice, hasNextPage: all.length > start + PAGE_SIZE };
-    }
-
-    // ---- detail -----------------------------------------------------------
-
-    async getDetail(url) {
-        const id = (/^\/channel\/([0-9a-f]{32})$/.exec(String(url || "")) || [])[1];
-        if (!id) throw new Error("Bad channel URL.");
-
-        const [channel, live] = await Promise.all([
-            this.api(`/service/v1/channels/${id}`),
-            this.api(`/service/v2/channels/${id}/live-detail`).catch(() => null)
-        ]);
-        if (!channel || !channel.channelName) throw new Error("채널 정보를 찾을 수 없습니다.");
-
-        const sort = this.vodSort;
-        const videos = [];
-        let totalPages = 1;
-        for (let p = 0; p < Math.min(totalPages, MAX_VOD_PAGES); p++) {
-            let content;
-            try {
-                content = await this.vodPage(id, p, sort);
-            } catch (e) {
-                if (p === 0) throw e;
-                break; // keep what we already have
-            }
-            const rows = (content && content.data) || [];
-            totalPages = Number(content && content.totalPages) || 1;
-            for (const row of rows) {
-                if (row.adult && !this.showAdult) continue;
-                if (row.videoNo === undefined || row.videoNo === null) continue;
-                videos.push(row);
-            }
-            if (!rows.length) break;
-        }
-
-        const isLive = !!live && live.status === "OPEN";
-        let number = videos.length + (isLive ? 1 : 0);
-        const chapters = [];
-        if (isLive) {
-            chapters.push({
-                name: `${number--} - [LIVE] ${String(live.liveTitle || "생방송").trim()}`,
-                url: `/live/${id}`,
-                dateUpload: String(Date.now()),
-                scanlator: "생방송",
-                thumbnailUrl: coverUrl(live.liveImageUrl)
-            });
-        }
-        for (const v of videos) {
-            const stamp = Number(v.publishDateAt);
-            chapters.push({
-                name: `${number--} - ${String(v.videoTitle || "제목 없음").replace(/\s+/g, " ").trim()}`,
-                url: `/video/${v.videoNo}`,
-                dateUpload: Number.isFinite(stamp) && stamp > 0 ? String(stamp) : null,
-                scanlator: v.videoType === "REPLAY" ? "다시보기" : (v.videoType === "UPLOAD" ? "업로드" : null),
-                thumbnailUrl: coverUrl(v.thumbnailImageUrl)
-            });
-        }
-
-        const description = [
-            String(channel.channelDescription || "").trim(),
-            channel.followerCount !== undefined ? `팔로워 ${channel.followerCount}` : ""
-        ].filter(Boolean).join("\n\n");
-
-        return {
-            name: channel.channelName,
-            link: url,
-            imageUrl: coverUrl(channel.channelImageUrl),
-            description,
-            author: channel.channelName,
-            genre: isLive && live.liveCategoryValue ? [String(live.liveCategoryValue)] : [],
-            status: 0,
-            chapters
-        };
-    }
-
-    async vodPage(id, p, sort) {
-        const path = s => `/service/v1/channels/${id}/videos?sortType=${s}&pagingType=PAGE&page=${p}&size=${VOD_PAGE_SIZE}`;
-        try { return await this.api(path(sort)); }
-        catch (e) {
-            if (sort === "LATEST") throw e;
-            return this.api(path("LATEST"));
-        }
-    }
-
-    // ---- playback ---------------------------------------------------------
-
-    async getVideoList(url) {
-        url = String(url || "");
-        const liveId = (/^\/live\/([0-9a-f]{32})$/.exec(url) || [])[1];
-        if (liveId) return this.liveVideos(liveId);
-        const videoNo = (/^\/video\/(\d+)$/.exec(url) || [])[1];
-        if (videoNo) return this.vodVideos(videoNo);
-        throw new Error("Bad episode URL.");
-    }
-
-    async liveVideos(channelId) {
-        const live = await this.api(`/service/v2/channels/${channelId}/live-detail`);
-        if (!live || live.status !== "OPEN") throw new Error("지금은 방송 중이 아닙니다.");
-        if (!live.livePlaybackJson)
-            throw new Error("재생 정보를 받지 못했습니다. 연령 제한 방송이면 설정에 NID_AUT/NID_SES를 입력해 주세요.");
-        let playback;
-        try { playback = JSON.parse(live.livePlaybackJson); }
-        catch { throw new Error("방송 재생 정보를 해석하지 못했습니다."); }
-
-        const headers = this.streamHeaders();
-        const medias = (playback.media || []).filter(m => m && m.path && /^https?:\/\//i.test(m.path));
-        // Plain HLS first; low-latency HLS only when it is all that is offered.
-        const hls = medias.filter(m => String(m.mediaId || m.protocol).toUpperCase() === "HLS");
-        const chosen = hls.length ? hls : medias;
-        if (!chosen.length) throw new Error("재생 가능한 스트림이 없습니다.");
-
-        const videos = [];
-        for (const media of chosen) {
-            const master = media.path;
-            videos.push({ url: master, originalUrl: master, quality: "자동 (HLS)", headers, subtitles: [] });
-            for (const variant of await this.hlsVariants(master, headers))
-                videos.push({ url: variant.url, originalUrl: variant.url, quality: variant.quality, headers, subtitles: [] });
-        }
-        return videos;
-    }
-
-    // Splits a master playlist into per-resolution entries. Failure only means "auto" stays the sole choice.
-    async hlsVariants(master, headers) {
-        try {
-            const text = await this.getText(master, headers);
-            const lines = String(text).split(/\r?\n/);
-            const found = [];
-            for (let i = 0; i < lines.length; i++) {
-                if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
-                const uri = (lines[i + 1] || "").trim();
-                if (!uri || uri.startsWith("#")) continue;
-                const height = Number((/RESOLUTION=\d+x(\d+)/i.exec(lines[i]) || [])[1]) || 0;
-                const bandwidth = Number((/BANDWIDTH=(\d+)/i.exec(lines[i]) || [])[1]) || 0;
-                found.push({ url: absoluteUrl(uri, master), height, bandwidth });
-            }
-            found.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
-            return found.map(f => ({ url: f.url, quality: f.height ? `${f.height}p` : `${Math.round(f.bandwidth / 1000)}kbps` }));
-        } catch { return []; }
-    }
-
-    async vodVideos(videoNo) {
-        const meta = await this.api(`/service/v2/videos/${videoNo}`);
-        if (!meta || !meta.videoId || !meta.inKey)
-            throw new Error("재생 정보를 받지 못했습니다. 연령 제한 영상이면 설정에 NID_AUT/NID_SES를 입력해 주세요.");
-
-        const mpdUrl = `${VOD_API}/${encodeURIComponent(meta.videoId)}?key=${encodeURIComponent(meta.inKey)}`;
-        const headers = this.streamHeaders();
-        const xml = String(await this.getText(mpdUrl, { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Accept: "application/dash+xml" }));
-
-        // Progressive MP4 representations play directly; anything else falls back to the DASH manifest.
-        const byHeight = new Map();
-        for (const rep of xml.match(/<Representation\b[\s\S]*?<\/Representation>/gi) || []) {
-            const open = /<Representation\b[^>]*>/i.exec(rep)[0];
-            const height = Number((/\bheight="(\d+)"/i.exec(open) || [])[1]) || 0;
-            const bandwidth = Number((/\bbandwidth="(\d+)"/i.exec(open) || [])[1]) || 0;
-            const base = ((/<BaseURL[^>]*>\s*([^<\s]+)\s*<\/BaseURL>/i.exec(rep) || [])[1] || "").replace(/&amp;/g, "&");
-            if (!height || !/\.mp4(?:[?#]|$)/i.test(base)) continue;
-            let file;
-            try { file = absoluteUrl(base, mpdUrl); } catch { continue; }
-            const known = byHeight.get(height);
-            if (!known || bandwidth > known.bandwidth) byHeight.set(height, { file, bandwidth });
-        }
-
-        const videos = [...byHeight.entries()]
-            .sort((a, b) => b[0] - a[0])
-            .map(([height, v]) => ({ url: v.file, originalUrl: v.file, quality: `${height}p`, headers, subtitles: [] }));
-        videos.push({ url: mpdUrl, originalUrl: mpdUrl, quality: "자동 (DASH)", headers, subtitles: [] });
-        return videos;
-    }
-               }
+}
