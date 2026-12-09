@@ -110,7 +110,6 @@ const COUNTRIES = [
     ["romanian", "루마니아"],
     ["colombian", "콜롬비아"],
     ["brazilian", "브라질"],
-    
 ];
 
 // 필터 슬러그 → /api/front/models의 filterGroupTags에서 허용하는 ID.
@@ -124,7 +123,7 @@ const TAG_IDS = {
     italian: "tagLanguageItalian", spanish: "tagLanguageSpanish", french: "tagLanguageFrench",
     german: "tagLanguageGerman", romanian: "tagLanguageRomanian", russian: "tagLanguageRussian",
     ukrainian: "tagLanguageUkrainian", colombian: "tagLanguageColombian", brazilian: "tagLanguageBrazilian",
-    american: "tagLanguageUSModels", japanese: "tagLanguageJapanese", chinese: "tagLanguageChinese",
+    american: "tagLanguageUSModels", japanese: "tagLanguageJapanese", chinese: "tagLanguageChinese", korean: "tagLanguageKorean",
     vr: "autoTagVr", mobile: "mobile", "interactive-toys": "autoTagInteractiveToy", lovense: "autoTagLovense",
     "dildo-or-vibrator": "doDildoOrVibrator",
 };
@@ -192,9 +191,6 @@ class DefaultExtension extends MProvider {
     }
 
     thumb(m) {
-        // 아바타가 아닌 라이브 미리보기 썸네일. 홈 JSON에 snapshotTimestamp + id가 있으면
-        // https://img.doppiocdn.com/thumbs/<ts>/<id> 형식을 사용함(200 image/webp 확인됨).
-        // /previews/와 /avatars/ 같은 상대 경로는 앱에서 비어 있게 됨.
         if (m && m.id && (m.snapshotTimestamp || m.popularSnapshotTimestamp)) {
             return "https://img.doppiocdn.com/thumbs/" + (m.snapshotTimestamp || m.popularSnapshotTimestamp) + "/" + m.id;
         }
@@ -223,10 +219,6 @@ class DefaultExtension extends MProvider {
         return { raw: list, total: (data && data.total) || 0 };
     }
 
-    // 재생 가능한 방송만 선별: 공개 상태이고 스트림이 있는 항목. «여성» 아래에
-    // 커플 항목이 많이 섞여 나오므로, 여성 항목이 10명 이상 남으면 제외함.
-    // 공개 라이브 조건: status가 public이고, isLive/isOnline 값이 있는 경우 false가 아니어야 함.
-    // 사이트 홈은 isLive가 없는 항목을 빼지만, groupShow와 private는 유지함.
     isPublicLive(m) {
         if (!m || !m.username) return false;
         if (String(m.status || "") !== "public") return false;
@@ -234,17 +226,17 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    watchable(list, gender) {
+    watchable(list, gender, country) {
         var self = this;
         var ok = list.filter(function (m) { return self.isPublicLive(m) && m.stream && m.stream.url; });
         if (gender === "girls") {
             var girls = ok.filter(function (m) { return !m.gender || m.gender === "female"; });
+            // 모든 국가 필터에 동일한 성별 후처리를 적용함.
             if (girls.length >= 10) ok = girls;
         }
         return ok;
     }
 
-    // presets 정보가 없으면 유지. 있으면 최소 720(720p, 960p, 1080p, 60fps 포함) 이상이어야 함.
     offersHd(m) {
         var list = m && (m.presets || (m.broadcastSettings && m.broadcastSettings.presets));
         if (!list) return true;
@@ -266,7 +258,6 @@ class DefaultExtension extends MProvider {
         return "girls";
     }
 
-    // stripchat.com을 우선 사용하고, 응답이 없을 때만 ita.stripchat.com을 사용함.
     async apiFirst(path, refererPath) {
         var hosts = [BASE, "https://ita.stripchat.com"];
         var last = null;
@@ -284,7 +275,6 @@ class DefaultExtension extends MProvider {
         return last || { status: 0, data: null, body: "" };
     }
 
-    // /api/front/models 한 페이지 조회(presets 포함). null이면 해당 필터가 지원되지 않음.
     async frontBatch(offset, opts, sort) {
         var slug = (opts && (opts.country || opts.category)) || "";
         if (opts && opts.isNew && !slug) slug = "new";
@@ -300,7 +290,6 @@ class DefaultExtension extends MProvider {
         return { raw: res.data.models, more: offset + res.data.models.length < total && res.data.models.length >= PER_PAGE };
     }
 
-    // 필터로 걸러진 만큼 추가 API 페이지를 불러와 앱의 한 페이지를 HD 방으로 채움.
     async fillFront(page, opts, sort) {
         var key = [opts && opts.gender, opts && opts.category, opts && opts.country, opts && opts.isNew, sort].join("|");
         if (!this._buckets) this._buckets = {};
@@ -337,7 +326,7 @@ class DefaultExtension extends MProvider {
                 self.withStream(m);
                 hd.push(m);
             });
-            this.watchable(hd, (opts && opts.gender) || "").forEach(function (m) {
+            this.watchable(hd, (opts && opts.gender) || "", (opts && opts.country) || "").forEach(function (m) {
                 var id = m.id || m.username;
                 if (seen[id]) return;
                 seen[id] = 1;
@@ -356,8 +345,6 @@ class DefaultExtension extends MProvider {
     async page(page, opts) {
         var self = this;
         var r;
-        // 국가/카테고리가 없는 여성 목록: 사이트에 커플이 많이 섞여 있어 앱 한 페이지당
-        // 사이트 두 페이지를 가져와 제외 후에도 약 40명 정도 남게 함.
         if ((opts.gender || "girls") === "girls" && !opts.country && !opts.category) {
             var both = await Promise.all([this.models(page * 2 - 1, opts), this.models(page * 2, opts)]);
             r = { raw: both[0].raw.concat(both[1].raw), total: both[1].total || both[0].total, last: both[1].raw.length };
@@ -366,9 +353,10 @@ class DefaultExtension extends MProvider {
             r.last = r.raw.length;
         }
         var seenIds = {};
-        var cards = this.watchable(r.raw, opts.gender || "girls").filter(function (m) {
-            if (seenIds[m.id]) return false;
-            seenIds[m.id] = true;
+        var cards = this.watchable(r.raw, opts.gender || "girls", (opts && opts.country) || "").filter(function (m) {
+            var key = String(m.id || m.username || "").toLowerCase();
+            if (!key || seenIds[key]) return false;
+            seenIds[key] = true;
             return true;
         }).map(function (m) { return self.card(m); });
         return { list: cards, hasNextPage: r.last >= PER_PAGE };
@@ -397,15 +385,11 @@ class DefaultExtension extends MProvider {
         return { list: [note].concat(result.list || []), hasNextPage: !!result.hasNextPage };
     }
 
-    // 인기순 = 시청자 수가 많은 방송 중 라이브 여성 모델 순.
-    // 공개 API(go.stripchat.com)가 sortBy=viewersCount로 정렬해 반환함.
     async getPopular(page) {
         return this.page(page, { gender: "girls", sort: "viewersCount" });
     }
 
     async getLatestUpdates(page) {
-        // «오늘의 추천»: filterGroupTags [["recommended"]], sortBy=recommendedScore.
-        // 불러오지 못하면 대체 목록을 표시하지 않음.
         if (page === 1 && this._session && !this._session.user) this._session = null;
         var tips = await this.fillRecommended(page);
         if (tips && (tips.list.length || page > 1)) return this.withDiag(tips, page);
@@ -447,8 +431,6 @@ class DefaultExtension extends MProvider {
         throw new Error("인기순: 추천 블록이 없습니다 (" + last + ").");
     }
 
-    // 추천 블록에서는 사이트 순서를 유지함. ≥720p 필터를 적용하면 상위 방(480p인
-    // 경우가 많음)이 빠져 훨씬 아래 순위 모델이 올라오면서 다른 목록처럼 보임.
     keepFeatured(m) {
         if (!m || !m.username) return false;
         if (m.status && String(m.status) !== "public") return false;
@@ -564,11 +546,12 @@ class DefaultExtension extends MProvider {
         };
         if (!text) {
             var listed = await this.fillFront(page, opts, "stripRanking").catch(function () { return null; });
-            if (listed && listed.list.length) return this.withDiag(listed, page);
+            if (listed && (listed.list.length || opts.country)) return this.withDiag(listed, page);
+            // 국가 필터에서 front API가 실패했을 때 전체 목록으로 대체하면
+            // 선택한 국가와 무관한 모델이 섞이므로 국가 목록은 빈 결과로 종료한다.
+            if (opts.country) return this.withDiag({ list: [], hasNextPage: false }, page);
             return this.withDiag(await this.page(page, opts), page);
         }
-        // 사이트는 /api/front/v4/models/search/suggestion?query=로 검색함
-        // (DianaGlow_가 첫 결과로 status public 반환 확인됨).
         if (page > 1) return { list: [], hasNextPage: false };
         if (this._session && !this._session.user) this._session = null;
         var session = await this.ensureSession();
@@ -618,8 +601,6 @@ class DefaultExtension extends MProvider {
         return { name: name, id: id };
     }
 
-    // 모델 정보: 2분 이내에 본 목록에 있으면(영상 링크는 바뀌지 않음) 재사용하고,
-    // 그렇지 않으면 최신 상태를 확인하기 위해 라이브 목록에서 찾음.
     async model(u) {
         var key = u.name.toLowerCase();
         var known = this.seen[key];
@@ -645,7 +626,6 @@ class DefaultExtension extends MProvider {
         return fresh || known || null;
     }
 
-    // 파트너 API 상위 목록에 없을 때 실제 방 상태를 조회함.
     async frontByName(name) {
         if (!name) return null;
         var res;
@@ -662,11 +642,6 @@ class DefaultExtension extends MProvider {
         return null;
     }
 
-    // ita.stripchat.com 도메인도 있으며 로그인 후 웹뷰가 해당 도메인에 머무를 수 있음.
-    // Mangayomi는 마지막으로 방문한 주소의 쿠키를 유지하고 다른 쪽 쿠키를 지울 수 있어
-    // 로그인(및 Cloudflare) 상태가 한쪽 도메인에만 유효할 수 있으므로 둘 다 시도하고
-    // 동작하는 주소를 기억함.
-    // 즐겨찾기와 홈: stripchat.com(baseUrl, 웹뷰 및 API) 우선. 응답이 없을 때만 ita 사용.
     siteHosts() {
         var all = [BASE, "https://ita.stripchat.com"];
         var first = this._site;
@@ -676,12 +651,8 @@ class DefaultExtension extends MProvider {
         return all;
     }
 
-    // 페이지의 window.__PRELOADED_STATE__ = {…} 추출: 중괄호를 세어 객체를 가져옴
-    // (뒤에 «;»나 같은 <script> 안의 다른 코드가 이어질 수 있음).
     preloadedState(body) {
         this._stateError = "";
-        // 페이지 코드(예: «"__PRELOADED_STATE__" in window»)에도 이름이 등장하므로
-        // 실제 값이 할당되는 위치를 찾음.
         var re = /__PRELOADED_STATE__["']?\]?\s*=(?!=)\s*/g, m, start = -1;
         while ((m = re.exec(body)) !== null) {
             var after = body.slice(re.lastIndex, re.lastIndex + 12);
@@ -714,7 +685,6 @@ class DefaultExtension extends MProvider {
             else if (ch === "}" && --depth === 0) {
                 var raw = body.slice(start, j + 1);
                 try { return JSON.parse(raw); } catch (e) {}
-                // 순수 JSON이 아닌 자바스크립트 객체 리터럴(난독화/압축 코드 값) 처리.
                 try {
                     return JSON.parse(this.jsToJson(raw));
                 } catch (e2) {
@@ -726,8 +696,6 @@ class DefaultExtension extends MProvider {
         return null;
     }
 
-    // 압축된 JS 객체 리터럴 → JSON 변환: 따옴표 없는 키, 작은따옴표 문자열,
-    // !0/!1, undefined 및 void 0 처리.
     jsToJson(raw) {
         var out = "", i = 0, n = raw.length;
         while (i < n) {
@@ -765,7 +733,6 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    // 로그인 상태가 반영되지 않는 이유를 파악하기 위한 사용자 정보 요약.
     userInfo(d) {
         var u = d.user;
         var keys = Object.keys(d).slice(0, 10).join(",");
@@ -782,7 +749,6 @@ class DefaultExtension extends MProvider {
         return me && (me.id || me.username) && me.isGuest !== true ? me : null;
     }
 
-    // 페이지 데이터에서 가장 긴 모델 배열(username과 id가 있는 객체들).
     stateModels(data, me) {
         var best = [];
         var walk = function (x, depth) {
@@ -799,12 +765,9 @@ class DefaultExtension extends MProvider {
         return best;
     }
 
-    // __PRELOADED_STATE__가 없는 페이지: 페이지 내 산재된 JSON 데이터(id가 있는
-    // «"username":"…"») 또는 카드 링크에서 모델을 추출함.
     htmlModels(body) {
         var text = body.replace(/\\"/g, '"').replace(/\\u002[fF]/g, "/");
         var out = [], seen = {};
-        // 중첩 객체가 있을 수 있으므로 각 «"username":"…"» 앞에 가장 가까운 «"id":…»를 찾음.
         var re = /["']?\busername["']?\s*:\s*["']([A-Za-z0-9_-]+)["']/g, m;
         while ((m = re.exec(text)) !== null) {
             var before = text.slice(Math.max(0, m.index - 1500), m.index);
@@ -827,7 +790,6 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    // 즐겨찾기를 찾지 못할 때 위치 단서를 수집함.
     pageHints(body) {
         var title = (body.match(/<title>([^<]{0,40})/i) || ["", "제목 없음"])[1];
         var apis = {};
@@ -838,7 +800,6 @@ class DefaultExtension extends MProvider {
         var as = /__PRELOADED_STATE__["']?\]?\s*=(?!=)/.exec(body);
         if (as) bits.push("값 «" + body.slice(as.index + as[0].length, as.index + as[0].length + 70).replace(/\s+/g, " ") + "»");
         else bits.push("이름 «" + (body.match(/window\.__[A-Z_]+__/g) || []).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 4).join(" ") + "»");
-        // 페이지 코드가 아닌 실제 username 값이 할당된 위치만 확인함.
         var um, ure = /username["']?\s*:\s*["']/g, k = 0;
         while ((um = ure.exec(body)) !== null && k < 2) {
             bits.push("«" + body.slice(Math.max(0, um.index - 15), um.index + 30).replace(/\s+/g, " ") + "»");
@@ -850,8 +811,6 @@ class DefaultExtension extends MProvider {
             (Object.keys(apis).length ? ", " + Object.keys(apis).slice(0, 4).join(" ") : "");
     }
 
-    // /favorites 페이지 데이터에서 로그인 사용자 확인. 게스트일 때 user는 null이며
-    // (2026-11-10 ita.stripchat.com 확인) HTML에 카드가 없고 별도 API로 조회함.
     viewerFrom(data) {
         var client = data && data.configV3 && data.configV3.initialClient;
         var user = client && client.user;
@@ -867,8 +826,6 @@ class DefaultExtension extends MProvider {
         return typeof token === "string" ? token : "";
     }
 
-    // 페이지와 동일한 헤더: 로그인 토큰(initialClient.jwtToken)을 Authorization으로 전송.
-    // 토큰이 없으면 즐겨찾기 API가 빈 목록(게스트, 200) 또는 «invalid token»(401)을 반환함.
     apiHeaders(origin, token, session) {
         var headers = {
             "Referer": origin + "/favorites",
@@ -897,8 +854,6 @@ class DefaultExtension extends MProvider {
         return { status: res.statusCode, data: data, body: body };
     }
 
-    // 즐겨찾기 모델 카드 목록. 로그인 쿠키 없이 호출하면 API가 빈 models 배열과 200을
-    // 반환함. 로그인 상태에서는 /models/favorites에서 가져오고 필요 시 ID로 조회함.
     async favoriteModels(origin, viewer, token, page, includeOffline, session) {
         var headers = this.apiHeaders(origin, token, session);
         var offset = (page - 1) * PER_PAGE;
@@ -927,8 +882,8 @@ class DefaultExtension extends MProvider {
             }
             var slice = ids.slice(offset, offset + PER_PAGE);
             if (slice.length) {
-                var q = slice.map(function (id) { return "favoriteIds[]=" + encodeURIComponent(id); }).join("&");
-                var batch = await this.apiJson(origin + "/api/front/models/favorites?" + q, headers);
+                var q2 = slice.map(function (id) { return "favoriteIds[]=" + encodeURIComponent(id); }).join("&");
+                var batch = await this.apiJson(origin + "/api/front/models/favorites?" + q2, headers);
                 models = (batch.data && batch.data.models) || [];
                 if (!models.length) {
                     var self = this;
@@ -945,7 +900,6 @@ class DefaultExtension extends MProvider {
         return { auth: auth, models: models, offline: offline, more: total > offset + 60 };
     }
 
-    // Mangayomi가 요청에 포함한 쿠키 이름 목록(쿠키 값은 읽거나 기록하지 않음).
     cookieNames(res) {
         var headers = (res && res.request && res.request.headers) || {};
         var raw = "";
@@ -981,9 +935,6 @@ class DefaultExtension extends MProvider {
         return hits;
     }
 
-    // 쿠키 적용 후 /api/front/v3/config/initial을 호출해 사용자 및 csrf 정보를 확인함.
-    // 세션 쿠키 이름이 있어도 HTML만으로는 user: null일 수 있음. 웹뷰가 주로 쓰이는
-    // ita.stripchat.com을 먼저 확인함(쿠키 값은 어디에도 기록하지 않음).
     cookieHeader(res) {
         var headers = (res && res.request && res.request.headers) || {};
         var raw = "";
@@ -1005,7 +956,6 @@ class DefaultExtension extends MProvider {
         return pairs;
     }
 
-    // 같은 이름의 쿠키가 여러 개면 비어 있지 않은 마지막 값을 유지함.
     packCookies(raw, onlyAuth) {
         var pairs = this.cookiePairs(raw);
         var order = [];
@@ -1070,8 +1020,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // 토큰을 임의 생성하지 않고 세션을 확인함. 앱 기본 쿠키 → 빈 중복 정리 →
-    // 인증 관련 쿠키만 추린 헤더 순으로 시도하며 웹뷰 주소인 ita를 먼저 확인함.
     async probeOrigin(origin) {
         var headers = this.baseHeaders(origin);
         var res;
@@ -1176,8 +1124,6 @@ class DefaultExtension extends MProvider {
         return headers;
     }
 
-    // 계정 즐겨찾기 조회. 웹뷰에서 로그인한 뒤 앱이 전달하는 쿠키를 읽어
-    // 사이트와 동일한 설정 API를 요청함.
     async favorites(page, includeOffline) {
         if (this._session && !this._session.user) this._session = null;
         var session = await this.ensureSession();
@@ -1268,7 +1214,6 @@ class DefaultExtension extends MProvider {
         return this.withDiag({ list: list, hasNextPage: !!more }, page);
     }
 
-    // status가 없는 경우 /api/front/models에서 status, isLive, hlsPlaylist를 보완함.
     async enrichFavoriteStatus(models) {
         var pending = {};
         models.forEach(function (m) {
@@ -1297,8 +1242,6 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // 목록에 없는 모델(예: 시청자가 적은 즐겨찾기)의 경우 모델 번호로 사이트가
-    // 사용하는 스트림 주소를 직접 확인함.
     async streamById(id) {
         var tries = [
             "https://edge-hls.saawsedge.com/hls/" + id + "/master/" + id + "_auto.m3u8",
@@ -1361,9 +1304,6 @@ class DefaultExtension extends MProvider {
         }
         var headers = this.playerHeaders(u.name);
         var id = (m && m.id) || u.id;
-        // 파트너 API는 240p와 480p만 제공함. 공개 방 정보에서 전체 공개 제공 시
-        // 720p와 1080p도 확인하며 실제 영상 세그먼트 응답이 있는 것만 사용함.
-        // 임의 추측한 «source»(_160p) 파일은 404를 반환하므로 사용하지 않고 해독도 하지 않음.
         var out = [];
         var note = "";
         if (id) {
@@ -1419,9 +1359,6 @@ class DefaultExtension extends MProvider {
         return names;
     }
 
-    // 공개 프리셋 확인: 먼저 /api/front/models(presets + hlsPlaylist)를 조회하고,
-    // 상위 목록에 없으면 방 페이지를 확인함. /v2/models/username/…/cam 엔드포인트는
-    // 여기서 418을 반환하므로 사용하지 않음.
     async presetInfo(name, gender) {
         var want = String(name || "").toLowerCase();
         var tag = gender === "male" ? "men" : (gender === "maleFemale" || gender === "females") ? "couples" : gender === "tranny" ? "trans" : "girls";
@@ -1472,9 +1409,6 @@ class DefaultExtension extends MProvider {
         return { presets: this.cleanPresets(names), hls: hls, source: names.length ? "page" : "" };
     }
 
-    // 공개 화질 조회. /api/front/models에서 HTML 없이 presets와 hlsPlaylist를 얻음.
-    // playable()이 실제 영상 세그먼트를 확인한 화질만 유지함. _160p 접미사 추측이나
-    // 해독은 하지 않으며, HD 재생이 안 될 때 480p 폴백 사유를 함께 안내함.
     async publicVideos(id, name, headers, gender) {
         var info = await this.presetInfo(name, gender);
         var names = info.presets;
@@ -1494,9 +1428,6 @@ class DefaultExtension extends MProvider {
         return { videos: [], note: "HD가 사이트에서 보호됨: Stripchat 플레이어에서만 가능" };
     }
 
-    // 계정 상태 등에서 세그먼트 경로가 숨겨진 광고/대체 스트림
-    // («#EXT-X-MOUFLON:FILE/URI» 및 가짜 «media.mp4» 세그먼트)은 플레이어가
-    // 멈출 수 있으므로 제외하고 일반 방송 스트림을 유지함.
     adPlaylist(body, url) {
         var text = String(body || "");
         var where = text + "\n" + String(url || "");
@@ -1507,8 +1438,6 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    // 변형 재생목록을 따라가며(302 리다이렉트 포함) 광고, VOD, ENDLIST 또는 해당 방이
-    // 아닌 세그먼트를 걸러냄.
     async playable(url, headers) {
         try {
             var res = await this.client.get(url, headers);
