@@ -1684,9 +1684,9 @@ class DefaultExtension extends MProvider {
                 editTextPreference: {
                     title: "Stripchat 쿠키 (고화질/로그인용)",
                     summary: "웹뷰 로그인이 전달되지 않을 때, 로그인된 브라우저의 Cookie 값을 붙여넣습니다. 비밀번호와 같은 민감 정보이니 다른 사람에게 공유하지 마세요.",
-                    value: "",
+                    value: "stripchat_com_sessionId=",
                     dialogTitle: "Cookie 값",
-                    dialogMessage: "PC 브라우저에서 stripchat.com에 로그인한 뒤, 개발자도구 > 네트워크 > stripchat.com 요청 > 요청 헤더의 Cookie 값을 통째로 붙여넣으세요.",
+                    dialogMessage: "PC 브라우저에서 stripchat.com에 로그인한 뒤, 개발자도구 > 네트워크 > stripchat.com 요청 > 요청 헤더의 Cookie 값을 통째로 붙여넣으세요. , stripchat_com_sessionId= ",
                     text: "",
                 },
             },
