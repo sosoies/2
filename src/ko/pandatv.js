@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.18",
+        "version": "1.0.21",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
@@ -21,6 +21,7 @@ const mangayomiSources = [
 //   프로필   POST /v1/member/bj     userId = BJ 아이디(/play/… 주소에 쓰이는 값)
 //   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
 //   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
+//   북마크   POST /v1/live/bookmark  limit, isLive, hideOnly, offset (로그인 필요. 북마크한 BJ 목록)
 // 목록 API는 키워드나 카테고리로 필터링하지 않음: 카테고리는 각 방송 항목에 있고
 // 검색은 해당 목록에서 수행함.
 // 로그인 필요 시 웹뷰를 통해 사용자 직접 로그인 후 쿠키를 세션에 반영함.
@@ -29,6 +30,7 @@ const SITE = "https://www.pandalive.co.kr";
 const API = "https://api.pandalive.co.kr";
 const LOGIN_URL = "https://www.pandalive.co.kr/login";
 const PER_PAGE = 24;
+const BOOKMARK_PATH = "/v1/live/bookmark";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 // 사이트가 categoryNew에 공개하는 카테고리. «전체»는 코드가 아님.
@@ -78,6 +80,10 @@ function sortName(code) {
         if (SORTS[i][0] === key) return SORTS[i][1];
     }
     return key || "시청자 많은순";
+}
+
+function viewName(code) {
+    return String(code || "") === "bookmark" ? "내 북마크" : "전체 방송";
 }
 
 function sortParams(sort) {
@@ -315,7 +321,7 @@ function cardOf(item) {
     var nick = String(item.userNick || item.userId || "").trim() || "방송";
     var reason = lockedReason(item);
     return {
-        name: (item.isAdult === true ? "[19+] " : "") + nick + (reason ? " (열 수 없음: " + reason + ")" : ""),
+        name: (item.isAdult === true ? "[19+] " : "") + nick + (reason ? " (열 수 없음: " + reason + ")" : "") + (item._offline ? " (오프라인)" : ""),
         imageUrl: item.ivsThumbnail || item.thumbUrl || item.userImg || "",
         link: "/play/" + item.userId,
     };
@@ -385,40 +391,41 @@ class DefaultExtension extends MProvider {
         var popCat = this._decodeSavedCat(this.readPreferenceValue("pandatv_pop_cat_" + this.sourceKey), "");
         var latestSort = this.readPreferenceValue("pandatv_latest_sort_" + this.sourceKey) || "new";
         var latestCat = this._decodeSavedCat(this.readPreferenceValue("pandatv_latest_cat_" + this.sourceKey), "");
-        return { popSort: popSort, popCat: popCat, latestSort: latestSort, latestCat: latestCat };
+        var popView = this.readPreferenceValue("pandatv_pop_view_" + this.sourceKey) === "bookmark" ? "bookmark" : "all";
+        var latestView = this.readPreferenceValue("pandatv_latest_view_" + this.sourceKey) === "bookmark" ? "bookmark" : "all";
+        return { popSort: popSort, popCat: popCat, latestSort: latestSort, latestCat: latestCat, popView: popView, latestView: latestView };
     }
 
-    applyTabSave(filters, sort, category) {
+    applyTabSave(filters, sort, category, view) {
         var action = this.pick(filters, "인기/최신 탭 저장", "0");
-        var sLabel = sortName(sort);
-        var cLabel = categoryName(category);
+        var v = view === "bookmark" ? "bookmark" : "all";
+        var label = sortName(sort) + " · " + (v === "bookmark" ? "내 북마크" : categoryName(category));
+        var src = this.sourceKey;
         if (action === "1") {
-            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, sort || "user");
-            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, this._encodeSavedCat(category || ""));
-            return "[인기 탭 저장] " + sLabel + " · " + cLabel;
+            this.writePreferenceValue("pandatv_pop_sort_" + src, sort || "user");
+            this.writePreferenceValue("pandatv_pop_cat_" + src, this._encodeSavedCat(category || ""));
+            this.writePreferenceValue("pandatv_pop_view_" + src, v === "bookmark" ? "bookmark" : "all");
+            return "[인기 탭 저장] " + label;
         }
         if (action === "2") {
-            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, sort || "new");
-            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, this._encodeSavedCat(category || ""));
-            return "[최신 탭 저장] " + sLabel + " · " + cLabel;
+            this.writePreferenceValue("pandatv_latest_sort_" + src, sort || "new");
+            this.writePreferenceValue("pandatv_latest_cat_" + src, this._encodeSavedCat(category || ""));
+            this.writePreferenceValue("pandatv_latest_view_" + src, v === "bookmark" ? "bookmark" : "all");
+            return "[최신 탭 저장] " + label;
         }
-        if (action === "3") {
-            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, "");
-            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, "");
-            return "[인기 탭 기본값 복원]";
+        if (action === "3" || action === "5") {
+            this.writePreferenceValue("pandatv_pop_sort_" + src, "");
+            this.writePreferenceValue("pandatv_pop_cat_" + src, "");
+            this.writePreferenceValue("pandatv_pop_view_" + src, "all");
         }
-        if (action === "4") {
-            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, "");
-            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, "");
-            return "[최신 탭 기본값 복원]";
+        if (action === "4" || action === "5") {
+            this.writePreferenceValue("pandatv_latest_sort_" + src, "");
+            this.writePreferenceValue("pandatv_latest_cat_" + src, "");
+            this.writePreferenceValue("pandatv_latest_view_" + src, "all");
         }
-        if (action === "5") {
-            this.writePreferenceValue("pandatv_pop_sort_" + this.sourceKey, "");
-            this.writePreferenceValue("pandatv_pop_cat_" + this.sourceKey, "");
-            this.writePreferenceValue("pandatv_latest_sort_" + this.sourceKey, "");
-            this.writePreferenceValue("pandatv_latest_cat_" + this.sourceKey, "");
-            return "[두 탭 모두 기본값 복원]";
-        }
+        if (action === "3") return "[인기 탭 기본값 복원]";
+        if (action === "4") return "[최신 탭 기본값 복원]";
+        if (action === "5") return "[두 탭 모두 기본값 복원]";
         return "";
     }
 
@@ -858,6 +865,7 @@ class DefaultExtension extends MProvider {
 
     async getPopular(page) {
         var prefs = this.tabPrefs;
+        if (prefs.popView === "bookmark") return this.bookmarkResult("", page, prefs.popSort, "");
         var lives = await this.fetchLives(prefs.popSort);
         var list = this.openable(lives, prefs.popCat);
         if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
@@ -866,6 +874,7 @@ class DefaultExtension extends MProvider {
 
     async getLatestUpdates(page) {
         var prefs = this.tabPrefs;
+        if (prefs.latestView === "bookmark") return this.bookmarkResult("", page, prefs.latestSort, "");
         var lives = await this.fetchLives(prefs.latestSort);
         var list = this.openable(lives, prefs.latestCat);
         if (!list.length && lives.length) throw new Error(this.filteredNote(lives));
@@ -886,6 +895,92 @@ class DefaultExtension extends MProvider {
             }],
             hasNextPage: false,
         };
+    }
+
+    // 내 계정의 북마크 목록(사이트 북마크 화면과 같은 요청). 로그인이 필요하다.
+    async fetchBookmarks() {
+        this.restoreSavedCookie();
+        await this.refreshSession();
+        this.restoreSavedCookie();
+        if (!this._cookie) {
+            throw new Error("북마크는 로그인이 필요합니다. 검색창에 «계정 아이디 비밀번호» 또는 «쿠키 …»로 로그인한 뒤 다시 시도해 주세요.");
+        }
+        var out = [];
+        var seen = {};
+        var offset = 0;
+        var total = 1;
+        var retried = false;
+        while (offset < total && offset < 1000) {
+            var data;
+            try {
+                data = await this.apiPost(BOOKMARK_PATH, { limit: "20", isLive: "", hideOnly: "N", offset: String(offset) }, SITE + "/");
+            } catch (e) {
+                throw new Error("북마크 목록 요청(" + BOOKMARK_PATH + ")이 실패했습니다: " + String(e && e.message ? e.message : e));
+            }
+            if (data.result === false) {
+                var code = data.errorData && data.errorData.code;
+                if ((code === "needLogin" || /로그인/.test(String(data.message || ""))) && !retried) {
+                    retried = true;
+                    await this.ensureLoggedIn("", true);
+                    continue;
+                }
+                if (code === "needLogin") {
+                    this.invalidateSession();
+                    throw new Error("PandaTV 로그인 세션이 유효하지 않습니다. 다시 로그인해 주세요.");
+                }
+                throw new Error("북마크 목록을 가져오지 못했습니다: " + (data.message ? String(data.message) : "알 수 없는 오류") + (code ? " [" + code + "]" : ""));
+            }
+            var list = data.list || [];
+            var pg = data.page || {};
+            if (pg.total != null) total = pg.total;
+            if (!list.length) break;
+            for (var i = 0; i < list.length; i++) {
+                var id = list[i] && list[i].userId;
+                if (!id || seen[id]) continue;
+                seen[id] = true;
+                out.push(list[i]);
+            }
+            offset += list.length;
+        }
+        return out;
+    }
+
+    // 북마크한 BJ를 보여 준다. 지금 방송 중인 BJ는 방송 목록의 항목으로(맨 앞), 아닌 BJ는 «오프라인»으로 뒤에 둔다.
+    async bookmarkResult(text, page, sort, notice) {
+        var marks = await this.fetchBookmarks();
+        var lives = await this.fetchLives(sort);
+        var liveById = {};
+        for (var i = 0; i < lives.length; i++) liveById[lives[i].userId] = lives[i];
+        var on = [];
+        var off = [];
+        var markIds = {};
+        for (var j = 0; j < marks.length; j++) markIds[marks[j].userId] = true;
+        for (var k = 0; k < lives.length; k++) {
+            if (markIds[lives[k].userId]) on.push(lives[k]);
+        }
+        for (var m = 0; m < marks.length; m++) {
+            var b = marks[m];
+            if (liveById[b.userId]) continue;
+            off.push({
+                userId: b.userId,
+                userNick: b.userNick,
+                thumbUrl: b.thumbUrl || b.userImg || "",
+                userImg: b.userImg || "",
+                _offline: true,
+            });
+        }
+        var items = on.concat(off);
+        var q = String(text || "").trim().toLowerCase();
+        if (q) {
+            items = items.filter(function (it) {
+                return String(it.userNick || "").toLowerCase().indexOf(q) >= 0 || String(it.userId || "").toLowerCase().indexOf(q) >= 0;
+            });
+        }
+        var note = notice;
+        if (!items.length && page === 1 && !note) {
+            note = q ? "북마크에서 «" + text + "»을(를) 찾지 못했습니다." : "북마크한 스트리머가 없습니다. 사이트에서 북마크한 뒤 다시 확인해 주세요.";
+        }
+        return this.page(items, page, note);
     }
 
     // 검색창에 «진단»을 입력하면 목록 상태를 카드로 보여 준다. 쿠키 값은 표시하지 않는다.
@@ -917,8 +1012,8 @@ class DefaultExtension extends MProvider {
             "제외 사유: " + pairs(reasons),
             "19+ 표시(isAdult) " + adult + "개 / 성인 카테고리 " + adt + "개",
             "type 값: " + pairs(types),
-            "인기 탭 설정: " + sortName(prefs.popSort) + " / " + categoryName(prefs.popCat),
-            "최신 탭 설정: " + sortName(prefs.latestSort) + " / " + categoryName(prefs.latestCat),
+            "인기 탭 설정: " + viewName(prefs.popView) + " / " + sortName(prefs.popSort) + " / " + categoryName(prefs.popCat),
+            "최신 탭 설정: " + viewName(prefs.latestView) + " / " + sortName(prefs.latestSort) + " / " + categoryName(prefs.latestCat),
             "쿠키 이름: " + (names.length ? names.join(", ") : "없음"),
             "userLoginIdx 쿠키: " + (cookieValue(cookie, "userLoginIdx") ? "있음" : "없음") + " / sessKey 쿠키: " + (cookieValue(cookie, "sessKey") ? "있음" : "없음"),
             "X-Device-Info 전송: " + (deviceInfo(cookie) ? "예" : "아니오"),
@@ -995,7 +1090,9 @@ class DefaultExtension extends MProvider {
         if (fromLink) return this.channelResult(fromLink);
         var sort = this.pick(filters, "정렬", "user");
         var category = this.pick(filters, "카테고리", "");
-        var notice = page === 1 ? this.applyTabSave(filters, sort, category) : "";
+        var view = this.pick(filters, "보기", "all");
+        var notice = page === 1 ? this.applyTabSave(filters, sort, category, view) : "";
+        if (view === "bookmark") return this.bookmarkResult(text, page, sort, notice);
         var lives = await this.fetchLives(sort);
         if (text) {
             var qExact = text.toLowerCase();
@@ -1264,6 +1361,7 @@ class DefaultExtension extends MProvider {
                 type_name: "HeaderFilter",
                 name: "인기/시청자 많은순은 시청자가 많은 방송 기준입니다. 최신순은 가장 최근에 시작한 방송입니다. 사이트 추천순, LIVE+, NEW BJ는 사이트의 정렬 필터이며, 카테고리는 사이트가 공개하는 분류입니다. BJ 이름이 첫 번째 태그로 표시되며, 누르거나 검색하거나 /play/… 링크를 붙여넣으면 채널로 이동합니다. 로그인 필요 시 웹뷰 로그인을 시도합니다.",
             },
+            { type_name: "SelectFilter", name: "보기", state: 0, values: opt([["all", "전체 방송"], ["bookmark", "내 북마크 (로그인 필요)"]]) },
             { type_name: "SelectFilter", name: "정렬", state: 0, values: opt(SORTS) },
             { type_name: "SelectFilter", name: "카테고리", state: 0, values: opt(CATEGORIES) },
             { type_name: "SelectFilter", name: "인기/최신 탭 저장", state: 0, values: opt(TAB_SAVE_OPTIONS) },
