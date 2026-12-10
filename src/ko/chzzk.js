@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://chzzk.naver.com",
     "apiUrl": "https://api.chzzk.naver.com",
     "iconUrl": "https://raw.githubusercontent.com/<you>/<repo>/main/icon/chzzk.png",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -96,7 +96,12 @@ class DefaultExtension extends MProvider {
 
     pref(key) {
         try {
-            const v = new SharedPreferences().get(key);
+            const sp = new SharedPreferences();
+            if (typeof sp.getString === "function") {
+                const s = sp.getString(key, "");
+                if (s !== null && s !== undefined && String(s).trim() !== "") return String(s).trim();
+            }
+            const v = sp.get(key);
             if (v !== null && v !== undefined && String(v).trim() !== "") return String(v).trim();
         } catch {}
         return Object.prototype.hasOwnProperty.call(this._memPref, key) ? String(this._memPref[key] ?? "").trim() : "";
@@ -113,43 +118,53 @@ class DefaultExtension extends MProvider {
     }
 
     get tabPrefs() {
-        const popScope = this.pref(`chzzk_pop_scope_${this.sourceKey}`) || "all";
-        const popSort = this.pref(`chzzk_pop_sort_${this.sourceKey}`) || "POPULAR";
-        const latestScope = this.pref(`chzzk_latest_scope_${this.sourceKey}`) || "all";
-        const latestSort = this.pref(`chzzk_latest_sort_${this.sourceKey}`) || "LATEST";
-        return { popScope, popSort, latestScope, latestSort };
+        const k = this.sourceKey;
+        const popSaved = this.pref(`chzzk_pop_saved_${k}`) === "1";
+        const latestSaved = this.pref(`chzzk_latest_saved_${k}`) === "1";
+        const popScope = this.pref(`chzzk_pop_scope_${k}`) || "all";
+        const popSort = this.pref(`chzzk_pop_sort_${k}`) || "POPULAR";
+        const latestScope = this.pref(`chzzk_latest_scope_${k}`) || "all";
+        const latestSort = this.pref(`chzzk_latest_sort_${k}`) || "LATEST";
+        return { popSaved, latestSaved, popScope, popSort, latestScope, latestSort };
     }
 
     applyTabSave(filters, scope, sort) {
         const action = String(this.filterValue(filters, "tab_save", "0") || "0");
         const scopeLabel = optionLabel(SCOPES, scope, "전체");
         const sortLabel = optionLabel(LIVE_SORTS, sort, "인기순");
+        const k = this.sourceKey;
 
         if (action === "1") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, scope || "all");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, sort || "POPULAR");
+            this.setPref(`chzzk_pop_saved_${k}`, "1");
+            this.setPref(`chzzk_pop_scope_${k}`, scope || "all");
+            this.setPref(`chzzk_pop_sort_${k}`, sort || "POPULAR");
             return `[인기 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "2") {
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, scope || "all");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, sort || "LATEST");
+            this.setPref(`chzzk_latest_saved_${k}`, "1");
+            this.setPref(`chzzk_latest_scope_${k}`, scope || "all");
+            this.setPref(`chzzk_latest_sort_${k}`, sort || "LATEST");
             return `[최신 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "3") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
+            this.setPref(`chzzk_pop_saved_${k}`, "");
+            this.setPref(`chzzk_pop_scope_${k}`, "");
+            this.setPref(`chzzk_pop_sort_${k}`, "");
             return "[인기 탭 기본값 복원]";
         }
         if (action === "4") {
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            this.setPref(`chzzk_latest_saved_${k}`, "");
+            this.setPref(`chzzk_latest_scope_${k}`, "");
+            this.setPref(`chzzk_latest_sort_${k}`, "");
             return "[최신 탭 기본값 복원]";
         }
         if (action === "5") {
-            this.setPref(`chzzk_pop_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_pop_sort_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_scope_${this.sourceKey}`, "");
-            this.setPref(`chzzk_latest_sort_${this.sourceKey}`, "");
+            this.setPref(`chzzk_pop_saved_${k}`, "");
+            this.setPref(`chzzk_pop_scope_${k}`, "");
+            this.setPref(`chzzk_pop_sort_${k}`, "");
+            this.setPref(`chzzk_latest_saved_${k}`, "");
+            this.setPref(`chzzk_latest_scope_${k}`, "");
+            this.setPref(`chzzk_latest_sort_${k}`, "");
             return "[두 탭 모두 기본값 복원]";
         }
         return "";
@@ -159,7 +174,17 @@ class DefaultExtension extends MProvider {
 
     get apiUrl() { return (this.source.apiUrl || "https://api.chzzk.naver.com").replace(/\/+$/, ""); }
 
-    get showAdult() { try { return new SharedPreferences().get("show_adult") === true; } catch { return false; } }
+    get showAdult() {
+        try {
+            const sp = new SharedPreferences();
+            if (typeof sp.get === "function") {
+                const v = sp.get("show_adult");
+                if (v === true || String(v) === "true") return true;
+            }
+            if (typeof sp.getBool === "function") return !!sp.getBool("show_adult", false);
+        } catch {}
+        return false;
+    }
 
     // Used for cover images only (the app calls it as getHeaders(baseUrl)).
     getHeaders(url) {
@@ -259,15 +284,15 @@ class DefaultExtension extends MProvider {
     }
 
     getPopular(page) {
-        const { popScope, popSort } = this.tabPrefs;
-        if (popScope === "following") return this.followingList("", page);
-        return this.liveList(popSort, page);
+        const { popSaved, popScope, popSort } = this.tabPrefs;
+        if (popSaved && popScope === "following") return this.followingList("", page);
+        return this.liveList(popSaved ? popSort : "POPULAR", page);
     }
 
     getLatestUpdates(page) {
-        const { latestScope, latestSort } = this.tabPrefs;
-        if (latestScope === "following") return this.followingList("", page);
-        return this.liveList(latestSort, page);
+        const { latestSaved, latestScope, latestSort } = this.tabPrefs;
+        if (latestSaved && latestScope === "following") return this.followingList("", page);
+        return this.liveList(latestSaved ? latestSort : "LATEST", page);
     }
 
     // Tries the requested sort first; an API that rejects it falls back to the popular list.
@@ -287,7 +312,9 @@ class DefaultExtension extends MProvider {
         let cursor = "";
         if (page > 1) {
             // The lives list pages by cursor, so each page stores the cursor for the next one.
-            cursor = store.getString(`lives_cursor_${sort}_${page}`, "");
+            cursor = typeof store.getString === "function"
+                ? store.getString(`lives_cursor_${sort}_${page}`, "")
+                : String(store.get(`lives_cursor_${sort}_${page}`) || "");
             if (!cursor) return { list: [], hasNextPage: false };
         }
         const content = await this.fetchLives(sort, cursor);
@@ -307,7 +334,7 @@ class DefaultExtension extends MProvider {
             list.push(card);
         }
         const nextCursor = rows.length > 0 ? this.cursorQuery(content && content.page && content.page.next) : "";
-        if (nextCursor) store.setString(`lives_cursor_${sort}_${page + 1}`, nextCursor);
+        if (nextCursor) this.setPref(`lives_cursor_${sort}_${page + 1}`, nextCursor);
         return { list, hasNextPage: !!nextCursor && list.length > 0 };
     }
 
@@ -613,4 +640,4 @@ class DefaultExtension extends MProvider {
         videos.push({ url: mpdUrl, originalUrl: mpdUrl, quality: "자동 (DASH)", headers, subtitles: [] });
         return videos;
     }
-                    }
+}
