@@ -473,7 +473,7 @@ class DefaultExtension extends MProvider {
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분합니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: https://weverse.io/hebi/live"
+                dialogMessage: "예: hebi"
             } },
             { key: "sign_key", editTextPreference: {
                 title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
@@ -494,7 +494,7 @@ class DefaultExtension extends MProvider {
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분하고, | 뒤에 표시 이름을 적을 수 있습니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: https://weverse.io/hebi/live"
+                dialogMessage: "예: hebi"
             } }
         ];
         if (list.length) {
