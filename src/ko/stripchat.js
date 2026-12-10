@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.47",
+        "version": "1.3.48",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.47";
+const VERSION = "1.3.48";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -109,6 +109,27 @@ const COUNTRIES = [
     ["brazilian", "브라질"],
 ];
 
+const SORTS = [
+    ["stripRanking", "인기순(기본)"],
+    ["viewersCount", "시청자 수 높은 순"],
+];
+
+const SHOW_OPTIONS = [
+    ["", "전체"],
+    ["new", "신규만"],
+    ["fav", "내 즐겨찾기(계정)"],
+    ["fav_all", "내 즐겨찾기(오프라인 포함)"],
+];
+
+const TAB_SAVE_OPTIONS = [
+    ["0", "저장하지 않음"],
+    ["1", "선택한 조건을 인기 탭에 저장"],
+    ["2", "선택한 조건을 최신 탭에 저장"],
+    ["3", "인기 탭 기본값 복원"],
+    ["4", "최신 탭 기본값 복원"],
+    ["5", "두 탭 모두 기본값 복원"],
+];
+
 // 필터 슬러그 → /api/front/models의 filterGroupTags에서 허용하는 ID.
 // 여기에 없는 항목은 파트너 API를 사용함(해당 API에는 presets 필드가 없음).
 const TAG_IDS = {
@@ -136,6 +157,14 @@ const STATUS_TEXT = {
     off: "오프라인",
 };
 
+function labelOf(pairs, value, fallback) {
+    var v = String(value ?? "");
+    for (var i = 0; i < pairs.length; i++) {
+        if (String(pairs[i][0]) === v) return pairs[i][1];
+    }
+    return fallback;
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -149,6 +178,156 @@ class DefaultExtension extends MProvider {
         };
         // 목록에서 확인된 모델: 상세 화면과 영상 재생 시 여기서 다시 찾음.
         this.seen = {};
+        this._memPref = {};
+    }
+
+    get sourceKey() {
+        return String((this.source && this.source.id) || "stripchat");
+    }
+
+    readPref(key) {
+        try {
+            var sp = new SharedPreferences();
+            if (typeof sp.getString === "function") {
+                var s = sp.getString(key, "");
+                if (s !== null && s !== undefined && String(s).trim() !== "") return String(s).trim();
+            }
+            var v = sp.get(key);
+            if (v !== null && v !== undefined && String(v).trim() !== "") return String(v).trim();
+        } catch (e) {}
+        return Object.prototype.hasOwnProperty.call(this._memPref, key) ? String(this._memPref[key] ?? "").trim() : "";
+    }
+
+    writePref(key, value) {
+        var str = String(value ?? "");
+        this._memPref[key] = str;
+        try {
+            var sp = new SharedPreferences();
+            if (typeof sp.setString === "function") sp.setString(key, str);
+            if (typeof sp.set === "function") sp.set(key, str);
+        } catch (e) {}
+    }
+
+    encodeVal(val) {
+        return val === "" ? "__EMPTY__" : String(val);
+    }
+
+    decodeVal(raw, fallback) {
+        if (raw === undefined || raw === null || raw === "") return fallback;
+        if (raw === "__EMPTY__") return "";
+        return raw;
+    }
+
+    get tabPrefs() {
+        var k = this.sourceKey;
+        var hasPop = !!(this.readPref("sc_pop_has_" + k) === "1");
+        var hasLatest = !!(this.readPref("sc_latest_has_" + k) === "1");
+        return {
+            hasPop: hasPop,
+            popOpts: {
+                gender: this.decodeVal(this.readPref("sc_pop_gender_" + k), "girls"),
+                country: this.decodeVal(this.readPref("sc_pop_country_" + k), ""),
+                category: this.decodeVal(this.readPref("sc_pop_cat_" + k), ""),
+                isNew: this.decodeVal(this.readPref("sc_pop_show_" + k), "") === "new",
+                show: this.decodeVal(this.readPref("sc_pop_show_" + k), ""),
+                sort: this.decodeVal(this.readPref("sc_pop_sort_" + k), "stripRanking"),
+            },
+            hasLatest: hasLatest,
+            latestOpts: {
+                gender: this.decodeVal(this.readPref("sc_latest_gender_" + k), "girls"),
+                country: this.decodeVal(this.readPref("sc_latest_country_" + k), ""),
+                category: this.decodeVal(this.readPref("sc_latest_cat_" + k), ""),
+                isNew: this.decodeVal(this.readPref("sc_latest_show_" + k), "") === "new",
+                show: this.decodeVal(this.readPref("sc_latest_show_" + k), ""),
+                sort: this.decodeVal(this.readPref("sc_latest_sort_" + k), "stripRanking"),
+            },
+        };
+    }
+
+    saveTabPrefix(prefix, opts) {
+        var k = this.sourceKey;
+        this.writePref("sc_" + prefix + "_has_" + k, "1");
+        this.writePref("sc_" + prefix + "_gender_" + k, this.encodeVal(opts.gender || "girls"));
+        this.writePref("sc_" + prefix + "_country_" + k, this.encodeVal(opts.country || ""));
+        this.writePref("sc_" + prefix + "_cat_" + k, this.encodeVal(opts.category || ""));
+        this.writePref("sc_" + prefix + "_show_" + k, this.encodeVal(opts.show || ""));
+        this.writePref("sc_" + prefix + "_sort_" + k, this.encodeVal(opts.sort || "stripRanking"));
+    }
+
+    clearTabPrefix(prefix) {
+        var k = this.sourceKey;
+        this.writePref("sc_" + prefix + "_has_" + k, "");
+        this.writePref("sc_" + prefix + "_gender_" + k, "");
+        this.writePref("sc_" + prefix + "_country_" + k, "");
+        this.writePref("sc_" + prefix + "_cat_" + k, "");
+        this.writePref("sc_" + prefix + "_show_" + k, "");
+        this.writePref("sc_" + prefix + "_sort_" + k, "");
+    }
+
+    formatOptsSummary(opts) {
+        var parts = [
+            labelOf(GENDERS, opts.gender, "여성"),
+            labelOf(COUNTRIES, opts.country, "전체"),
+            labelOf(CATEGORIES, opts.category, "전체"),
+            labelOf(SORTS, opts.sort, "인기순(기본)"),
+        ];
+        if (opts.show) parts.push(labelOf(SHOW_OPTIONS, opts.show, opts.show));
+        return parts.join(" · ");
+    }
+
+    applyTabSave(filters, opts) {
+        var action = String(this.pick(filters, "인기/최신 탭 저장", "0") || "0");
+        var summary = this.formatOptsSummary(opts);
+        if (action === "1") {
+            this.saveTabPrefix("pop", opts);
+            return "[인기 탭 저장] " + summary;
+        }
+        if (action === "2") {
+            this.saveTabPrefix("latest", opts);
+            return "[최신 탭 저장] " + summary;
+        }
+        if (action === "3") {
+            this.clearTabPrefix("pop");
+            return "[인기 탭 기본값 복원]";
+        }
+        if (action === "4") {
+            this.clearTabPrefix("latest");
+            return "[최신 탭 기본값 복원]";
+        }
+        if (action === "5") {
+            this.clearTabPrefix("pop");
+            this.clearTabPrefix("latest");
+            return "[두 탭 모두 기본값 복원]";
+        }
+        return "";
+    }
+
+    async runSavedTab(page, opts, fallbackFn) {
+        if (opts.show === "fav" || opts.show === "fav_all") {
+            return this.favorites(page, opts.show === "fav_all");
+        }
+        var selfRef = this;
+        this._frontNote = "";
+        this._lastStats = null;
+        var listed = await this.fillFront(page, opts, opts.sort).catch(function (e) {
+            selfRef._frontNote = "예외: " + String((e && e.message) || e).slice(0, 60);
+            return null;
+        });
+        if (listed && listed.list.length) return this.withDiag(listed, page);
+        if (opts.country) {
+            if (page > 1 && listed) return { list: [], hasNextPage: false };
+            var viaApi = await this.page(page, opts).catch(function () { return null; });
+            if (viaApi && viaApi.list.length) {
+                var plain = await this.page(page, { gender: opts.gender, sort: opts.sort }).catch(function () { return null; });
+                var same = plain && plain.list.length && viaApi.list.slice(0, 5).every(function (c, i) {
+                    return plain.list[i] && plain.list[i].link === c.link;
+                });
+                if (!same) return this.withDiag(viaApi, page);
+            }
+        }
+        var fallback = await this.page(page, opts).catch(function () { return null; });
+        if (fallback && fallback.list.length) return this.withDiag(fallback, page);
+        return fallbackFn();
     }
 
     userCookie() {
@@ -522,18 +701,45 @@ class DefaultExtension extends MProvider {
         return (where ? where + ": " : "") + "Stripchat " + VERSION + " · " + host + " · user=" + who + ".";
     }
 
-    withDiag(result, page) {
-        if (!result || page !== 1) return result;
-        var note = this.guestCard(this._session);
-        if (!note) return result;
-        return { list: [note].concat(result.list || []), hasNextPage: !!result.hasNextPage };
+    withDiag(result, page, notice) {
+        if (!result) return result;
+        var list = (result.list || []).slice();
+        if (page === 1 && notice) {
+            list.unshift({
+                name: notice,
+                imageUrl: "",
+                link: "/#tab-notice",
+            });
+        }
+        if (page === 1) {
+            var note = this.guestCard(this._session);
+            if (note) list.unshift(note);
+        }
+        return { list: list, hasNextPage: !!result.hasNextPage };
     }
 
     async getPopular(page) {
+        var prefs = this.tabPrefs;
+        var self = this;
+        if (prefs.hasPop) {
+            return this.runSavedTab(page, prefs.popOpts, function () {
+                return self.page(page, { gender: "girls", sort: "viewersCount" });
+            });
+        }
         return this.page(page, { gender: "girls", sort: "viewersCount" });
     }
 
     async getLatestUpdates(page) {
+        var prefs = this.tabPrefs;
+        var self = this;
+        if (prefs.hasLatest) {
+            return this.runSavedTab(page, prefs.latestOpts, async function () {
+                if (page === 1 && self._session && !self._session.user) self._session = null;
+                var tips = await self.fillRecommended(page);
+                if (tips && (tips.list.length || page > 1)) return self.withDiag(tips, page);
+                throw new Error(self.diagText(self._session, "최신순") + " 오늘의 추천 목록을 가져오지 못했습니다. 다른 목록을 표시하지 않습니다.");
+            });
+        }
         if (page === 1 && this._session && !this._session.user) this._session = null;
         var tips = await this.fillRecommended(page);
         if (tips && (tips.list.length || page > 1)) return this.withDiag(tips, page);
@@ -682,14 +888,19 @@ class DefaultExtension extends MProvider {
         var link = text.match(/stripchat\.com\/([A-Za-z0-9_-]+)/i);
         if (link) text = link[1];
         var show = this.pick(filters, "표시", "");
-        if (show === "fav" || show === "fav_all") return this.favorites(page, show === "fav_all");
         var opts = {
             gender: this.pick(filters, "성별", "girls"),
             category: this.pick(filters, "카테고리", ""),
             country: this.pick(filters, "국가", ""),
             isNew: show === "new",
+            show: show,
             sort: this.pick(filters, "정렬", "stripRanking"),
         };
+        var notice = page === 1 ? this.applyTabSave(filters, opts) : "";
+        if (show === "fav" || show === "fav_all") {
+            var favRes = await this.favorites(page, show === "fav_all");
+            return this.withDiag(favRes, page, notice);
+        }
         if (!text) {
             var selfRef = this;
             this._frontNote = "";
@@ -698,9 +909,9 @@ class DefaultExtension extends MProvider {
                 selfRef._frontNote = "예외: " + String((e && e.message) || e).slice(0, 60);
                 return null;
             });
-            if (listed && listed.list.length) return this.withDiag(listed, page);
+            if (listed && listed.list.length) return this.withDiag(listed, page, notice);
             if (opts.country) {
-                if (page > 1 && listed) return { list: [], hasNextPage: false };
+                if (page > 1 && listed) return { list: notice ? [{ name: notice, imageUrl: "", link: "/#tab-notice" }] : [], hasNextPage: false };
                 // front API 결과가 비면 파트너 API(tag=girls/<국가>)로 시도한다.
                 // 파트너 API가 국가 태그를 무시해 전체 목록을 돌려주는 경우는 걸러낸다.
                 var viaApi = await this.page(page, opts).catch(function () { return null; });
@@ -709,7 +920,7 @@ class DefaultExtension extends MProvider {
                     var same = plain && plain.list.length && viaApi.list.slice(0, 5).every(function (c, i) {
                         return plain.list[i] && plain.list[i].link === c.link;
                     });
-                    if (!same) return this.withDiag(viaApi, page);
+                    if (!same) return this.withDiag(viaApi, page, notice);
                 }
                 var st = this._lastStats;
                 throw new Error(this.diagText(this._session, "국가 필터") + " «" + opts.country + "» 결과가 비어 있습니다. "
@@ -718,7 +929,7 @@ class DefaultExtension extends MProvider {
                     + "다시 시도해도 같으면 이 메시지를 알려주세요.");
             }
             // front API가 실패한 경우 기존 동작으로 복귀한다.
-            return this.withDiag(await this.page(page, opts), page);
+            return this.withDiag(await this.page(page, opts), page, notice);
         }
         if (page > 1) return { list: [], hasNextPage: false };
         if (this._session && !this._session.user) this._session = null;
@@ -759,7 +970,7 @@ class DefaultExtension extends MProvider {
             return c;
         }).filter(function (c) { return !!c; });
         if (!hits.length) throw new Error(this.diagText(session, "검색") + " «" + text + "»에 대한 검색 결과가 없습니다.");
-        return this.withDiag({ list: hits, hasNextPage: false }, 1);
+        return this.withDiag({ list: hits, hasNextPage: false }, 1, notice);
     }
 
     user(url) {
@@ -1463,7 +1674,7 @@ class DefaultExtension extends MProvider {
                 earlyNote = early.note;
                 if (early.videos.length) return early.videos;
             } catch (e) {}
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.47) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.48) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
             var direct = await this.streamById(hid);
             if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("라이브", earlyNote), headers: earlyHeaders }];
         }
@@ -1484,7 +1695,7 @@ class DefaultExtension extends MProvider {
                 out = [];
                 note = "방 프리셋 정보를 읽지 못함";
             }
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.47) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.48) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
         }
         if (!out.length) {
             var urls = m.stream.urls || {};
@@ -1821,21 +2032,19 @@ class DefaultExtension extends MProvider {
                 type_name: "SelectFilter",
                 name: "정렬",
                 state: 0,
-                values: options([
-                    ["stripRanking", "인기순(기본)"],
-                    ["viewersCount", "시청자 수 높은 순"],
-                ]),
+                values: options(SORTS),
             },
             {
                 type_name: "SelectFilter",
                 name: "표시",
                 state: 0,
-                values: options([
-                    ["", "전체"],
-                    ["new", "신규만"],
-                    ["fav", "내 즐겨찾기(계정)"],
-                    ["fav_all", "내 즐겨찾기(오프라인 포함)"],
-                ]),
+                values: options(SHOW_OPTIONS),
+            },
+            {
+                type_name: "SelectFilter",
+                name: "인기/최신 탭 저장",
+                state: 0,
+                values: options(TAB_SAVE_OPTIONS),
             },
         ];
     }
@@ -1863,4 +2072,5 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-    }
+}
+```[cite: 1, 4]
