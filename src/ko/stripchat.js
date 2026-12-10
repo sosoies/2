@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.49",
+        "version": "1.3.51",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/stripchat.js",
@@ -21,7 +21,7 @@ const mangayomiSources = [
 // 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
 // 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
-const VERSION = "1.3.49";
+const VERSION = "1.3.51";
 const API = "https://go.stripchat.com/api/models";
 const FRONT = "https://stripchat.com/api/front/models";
 const PER_PAGE = 60;
@@ -565,18 +565,33 @@ class DefaultExtension extends MProvider {
         return "girls";
     }
 
+    // 붙여넣은 쿠키가 있으면 즐겨찾기와 같은 방식(쿠키 + CSRF + Authorization)의 로그인 헤더를 만든다.
+    // 로그인이 확인되지 않으면 null이며, 실패 시 60초 동안은 다시 점검하지 않는다.
+    async authHeaders(origin, referer) {
+        if (!this.userCookie()) return null;
+        var now = Date.now();
+        if (!this._session || (!this._session.user && now - (this._authAt || 0) > 60000)) {
+            this._authAt = now;
+            try { await this.ensureSession(); } catch (e) {}
+        }
+        if (!this._session || !this._session.user) return null;
+        return this.sessionHeaders(origin, this._session, referer);
+    }
+
     async apiFirst(path, refererPath) {
         var hosts = [BASE, "https://ita.stripchat.com"];
         var last = null;
         for (var i = 0; i < hosts.length; i++) {
             try {
-                var res = await this.apiJson(hosts[i] + path, {
+                var plain = {
                     "Referer": hosts[i] + (refererPath || "/"),
                     "Accept": "application/json, text/plain, */*",
                     "Content-Type": "application/x-www-form-urlencoded",
                     "X-Requested-With": "XMLHttpRequest",
                     "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
-                });
+                };
+                var auth = await this.authHeaders(hosts[i], plain.Referer);
+                var res = await this.apiJson(hosts[i] + path, auth ? Object.assign({}, plain, auth) : plain);
                 if (res && res.data && res.status < 500) return res;
                 last = res;
             } catch (e) {}
@@ -1463,7 +1478,7 @@ class DefaultExtension extends MProvider {
                 earlyNote = early.note;
                 if (early.videos.length) return early.videos;
             } catch (e) {}
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.49) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.51) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
             var direct = await this.streamById(hid);
             if (direct) return [{ url: direct, originalUrl: direct, quality: this.withNote("라이브", earlyNote), headers: earlyHeaders }];
         }
@@ -1484,7 +1499,35 @@ class DefaultExtension extends MProvider {
                 out = [];
                 note = "방 프리셋 정보를 읽지 못함";
             }
-            if (this._adDiag) throw new Error("재생목록 진단(1.3.49) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+            if (this._adDiag) throw new Error("재생목록 진단(1.3.51) - 아래 내용을 그대로 알려주세요:\n\n" + this._adDiag);
+        }
+        // 파트너 API가 주는 화질별 주소(stream.urls)가 있으면 광고가 아닌 것만 골라 부족한 화질을 보충한다.
+        if (out.length && this.bestHeight(out) < 720 && m && m.stream && m.stream.urls) {
+            try {
+                var pu = m.stream.urls;
+                var cand = [];
+                Object.keys(pu).forEach(function (k) {
+                    if (!pu[k] || cand.some(function (c) { return c.url === pu[k]; })) return;
+                    cand.push({ url: pu[k], originalUrl: pu[k], quality: k === "original" ? "원본" : k, headers: headers });
+                });
+                if (cand.length) {
+                    var chk2 = await this.dropAdVariants(cand, headers);
+                    var have = {};
+                    out.forEach(function (v) { have[String(v.quality).replace(/\s.*$/, "")] = 1; });
+                    var added = 0;
+                    chk2.list.forEach(function (v) {
+                        var qk = String(v.quality).replace(/\s.*$/, "");
+                        if (have[qk]) return;
+                        have[qk] = 1;
+                        out.push(v);
+                        added++;
+                    });
+                    if (added) {
+                        var self2 = this;
+                        out.sort(function (a, b) { return self2.qScore(b.quality) - self2.qScore(a.quality); });
+                    }
+                }
+            } catch (e) {}
         }
         if (!out.length) {
             var urls = m.stream.urls || {};
