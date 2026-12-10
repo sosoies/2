@@ -860,10 +860,10 @@ class DefaultExtension extends MProvider {
                 key: "cb_cookie",
                 editTextPreference: {
                     title: "Chaturbate 쿠키 (선택)",
-                    summary: "웹뷰 로그인 후에도 팔로우 목록이 비로그인으로 뜰 때 Cookie 헤더 값을 붙여넣으세요.",
-                    value: "",
-                    dialogTitle: "Cookie",
-                    dialogMessage: "브라우저/웹뷰의 Chaturbate 쿠키 문자열을 입력하세요"
+                    summary: "웹뷰 로그인 후에도 팔로우 목록이 비로그인으로 뜰 때 sessionid 값을 붙여넣으세요.",
+                    value: "sessionid=",
+                    dialogTitle: "sessionid",
+                    dialogMessage: "sessionid 값을 입력하세요."
                 }
             }
         ];
