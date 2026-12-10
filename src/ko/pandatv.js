@@ -1275,11 +1275,11 @@ class DefaultExtension extends MProvider {
             {
                 key: "pandatv_manual_cookie",
                 editTextPreference: {
-                    title: "수동 쿠키(Cookie)",
+                    title: "쿠키(Cookie)",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 새 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
-                    value: "",
+                    value: "sessKey=",
                     dialogTitle: "PandaTV Cookie",
-                    dialogMessage: "name=value; name2=value2 형태로 입력하세요.",
+                    dialogMessage: "sessKey 값을 넣으세요.",
                     text: "",
                 },
             },
