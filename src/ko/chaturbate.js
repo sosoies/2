@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.8",
+        "version": "1.3.10",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -60,7 +60,8 @@ const SHOW_OPTIONS = [
     ["", "전체"],
     ["new", "신규만"],
     ["follow", "내 팔로우(라이브)"],
-    ["follow_off", "내 팔로우(오프라인)"],
+    ["follow_all", "내 팔로우(오프라인 포함)"],
+    ["follow_off", "내 팔로우(오프라인만)"],
 ];
 
 const SORT_OPTIONS = [
@@ -78,11 +79,11 @@ const TAB_SAVE_OPTIONS = [
 ];
 
 const STATUS_TEXT = {
-    public: "현재 방송 중",
-    private: "프라이빗 쇼 진행 중",
-    hidden: "프라이빗 쇼 진행 중",
-    group: "그룹 쇼 진행 중",
-    away: "잠시 자리 비움",
+    public: "온라인",
+    private: "프라이빗",
+    hidden: "프라이빗",
+    group: "그룹쇼",
+    away: "자리 비움",
     offline: "오프라인",
 };
 
@@ -219,21 +220,45 @@ class DefaultExtension extends MProvider {
             gender: opts.gender || "",
             hashtag: opts.hashtag || "",
             newCams: show === "new",
-            follow: show === "follow" || show === "follow_off",
-            offline: show === "follow_off",
+            follow: show === "follow" || show === "follow_all" || show === "follow_off",
+            includeOffline: show === "follow_all" || show === "follow_off",
+            offlineOnly: show === "follow_off",
             sortBy: opts.sortBy || "default",
         }, extra || {});
     }
 
+    webCookie(origin) {
+        try {
+            if (typeof CookieManager !== "undefined" && CookieManager) {
+                if (typeof CookieManager.getCookie === "function") {
+                    var c1 = CookieManager.getCookie(origin || BASE);
+                    if (c1) return String(c1).trim();
+                }
+                if (typeof CookieManager.get === "function") {
+                    var c2 = CookieManager.get(origin || BASE);
+                    if (c2) return String(c2).trim();
+                }
+            }
+        } catch (e) {}
+        return this.pref("cb_cookie") || "";
+    }
+
     getHeaders(url) {
-        return { "User-Agent": UA };
+        var h = { "User-Agent": UA };
+        var ck = this.webCookie(BASE);
+        if (ck) h["Cookie"] = ck;
+        return h;
     }
 
     headers(origin) {
-        return {
+        var h = {
+            "User-Agent": UA,
             "Referer": (origin || BASE) + "/",
             "Accept-Language": "it-IT,it;q=0.9,en;q=0.8"
         };
+        var ck = this.webCookie(origin || BASE);
+        if (ck) h["Cookie"] = ck;
+        return h;
     }
 
     hosts() {
@@ -318,7 +343,7 @@ class DefaultExtension extends MProvider {
 
         // 팔로우 목록
         if (opts.follow) {
-            url += "&follow=true" + (opts.offline ? "&offline=true" : "");
+            url += "&follow=true" + (opts.includeOffline ? "&offline=true" : "");
         }
 
         var data = await this.json(url, opts.follow ? function (d) {
@@ -333,7 +358,7 @@ class DefaultExtension extends MProvider {
                 throw new Error("팔로우한 방을 보려면 계정에 로그인해야 합니다. 웹뷰를 눌러 Chaturbate가 열리면 로그인한 뒤 돌아와서 다시 시도를 눌러주세요.");
             }
             if (!rooms.length) {
-                throw new Error(opts.offline
+                throw new Error(opts.includeOffline
                     ? "아직 팔로우한 방이 없습니다."
                     : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요.");
             }
@@ -348,14 +373,18 @@ class DefaultExtension extends MProvider {
         }
 
         var list = rooms.filter(function (r) {
-            return r && r.username &&
-                (opts.offline || !r.current_show || r.current_show === "public");
+            if (!r || !r.username) return false;
+            var isOff = !r.current_show || r.current_show === "offline";
+            if (opts.offlineOnly) return isOff;
+            if (opts.includeOffline) return true;
+            return !r.current_show || r.current_show === "public";
         }).map(function (r) {
-            var viewers = r.num_users != null
-                ? " · 시청자 " + r.num_users + "명"
-                : "";
+            var st = STATUS_TEXT[r.current_show] || (r.current_show ? r.current_show : "온라인");
+            var extra = opts.follow
+                ? " · " + st + (r.num_users != null && r.current_show === "public" ? " (" + r.num_users + "명)" : "")
+                : (r.num_users != null ? " · 시청자 " + r.num_users + "명" : "");
             return {
-                name: r.username + viewers,
+                name: r.username + extra,
                 imageUrl: r.img || "https://thumb.live.mmcdn.com/riw/" + r.username + ".jpg",
                 link: "/" + r.username + "/",
             };
@@ -378,9 +407,10 @@ class DefaultExtension extends MProvider {
 
     setting(key) {
         try {
-            return new SharedPreferences().get(key);
+            var v = new SharedPreferences().get(key);
+            return v === true || String(v) === "true";
         } catch (e) {
-            return null;
+            return false;
         }
     }
 
@@ -418,7 +448,7 @@ class DefaultExtension extends MProvider {
         if (prefs.hasPop) {
             return this.rooms(page, this.buildRoomOpts(prefs.popOpts));
         }
-        if (this.setting("cb_popular_follow") === true) {
+        if (this.setting("cb_popular_follow")) {
             return this.rooms(page, { follow: true, sortBy: "viewers" });
         }
         return this.rooms(page, { gender: "f", sortBy: "viewers" });
@@ -764,6 +794,16 @@ class DefaultExtension extends MProvider {
                     title: "인기순 = 팔로우한 방",
                     summary: "로그인이 필요합니다. 소스를 열고 웹뷰를 눌러(Chaturbate 열림) 로그인한 뒤 뒤로 가기를 누르세요. 로그인 상태는 앱에 저장됩니다.",
                     value: false
+                }
+            },
+            {
+                key: "cb_cookie",
+                editTextPreference: {
+                    title: "Chaturbate 쿠키 (선택)",
+                    summary: "웹뷰 로그인 후에도 팔로우 목록이 비로그인으로 뜰 때 Cookie 헤더 값을 붙여넣으세요.",
+                    value: "",
+                    dialogTitle: "Cookie",
+                    dialogMessage: "브라우저/웹뷰의 Chaturbate 쿠키 문자열을 입력하세요"
                 }
             }
         ];
