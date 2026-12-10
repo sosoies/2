@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://chzzk.naver.com",
     "apiUrl": "https://api.chzzk.naver.com",
     "iconUrl": "https://raw.githubusercontent.com/<you>/<repo>/main/icon/chzzk.png",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -27,6 +27,12 @@ const SCOPES = [
 const LIVE_SORTS = [
     ["POPULAR", "인기순"],
     ["LATEST", "최신순"]
+];
+
+const FOLLOW_SORTS = [
+    ["LIVE_FIRST", "온라인 우선 (기본)"],
+    ["LIVE_NAME", "가나다순 (온라인 우선)"],
+    ["NAME", "가나다순 (전체)"]
 ];
 
 const TAB_SAVE_OPTIONS = [
@@ -82,6 +88,10 @@ function optionLabel(pairs, value, fallback) {
     return found ? found[1] : fallback;
 }
 
+function compareKoreanName(a, b) {
+    return String(a || "").localeCompare(String(b || ""), "ko", { sensitivity: "base", numeric: true });
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -123,48 +133,58 @@ class DefaultExtension extends MProvider {
         const latestSaved = this.pref(`chzzk_latest_saved_${k}`) === "1";
         const popScope = this.pref(`chzzk_pop_scope_${k}`) || "all";
         const popSort = this.pref(`chzzk_pop_sort_${k}`) || "POPULAR";
+        const popFollowSort = this.pref(`chzzk_pop_fsort_${k}`) || "LIVE_FIRST";
         const latestScope = this.pref(`chzzk_latest_scope_${k}`) || "all";
         const latestSort = this.pref(`chzzk_latest_sort_${k}`) || "LATEST";
-        return { popSaved, latestSaved, popScope, popSort, latestScope, latestSort };
+        const latestFollowSort = this.pref(`chzzk_latest_fsort_${k}`) || "LIVE_FIRST";
+        return { popSaved, latestSaved, popScope, popSort, popFollowSort, latestScope, latestSort, latestFollowSort };
     }
 
-    applyTabSave(filters, scope, sort) {
+    applyTabSave(filters, scope, sort, followSort) {
         const action = String(this.filterValue(filters, "tab_save", "0") || "0");
         const scopeLabel = optionLabel(SCOPES, scope, "전체");
-        const sortLabel = optionLabel(LIVE_SORTS, sort, "인기순");
+        const sortLabel = scope === "following"
+            ? optionLabel(FOLLOW_SORTS, followSort, "온라인 우선 (기본)")
+            : optionLabel(LIVE_SORTS, sort, "인기순");
         const k = this.sourceKey;
 
         if (action === "1") {
             this.setPref(`chzzk_pop_saved_${k}`, "1");
             this.setPref(`chzzk_pop_scope_${k}`, scope || "all");
             this.setPref(`chzzk_pop_sort_${k}`, sort || "POPULAR");
+            this.setPref(`chzzk_pop_fsort_${k}`, followSort || "LIVE_FIRST");
             return `[인기 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "2") {
             this.setPref(`chzzk_latest_saved_${k}`, "1");
             this.setPref(`chzzk_latest_scope_${k}`, scope || "all");
             this.setPref(`chzzk_latest_sort_${k}`, sort || "LATEST");
+            this.setPref(`chzzk_latest_fsort_${k}`, followSort || "LIVE_FIRST");
             return `[최신 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "3") {
             this.setPref(`chzzk_pop_saved_${k}`, "");
             this.setPref(`chzzk_pop_scope_${k}`, "");
             this.setPref(`chzzk_pop_sort_${k}`, "");
+            this.setPref(`chzzk_pop_fsort_${k}`, "");
             return "[인기 탭 기본값 복원]";
         }
         if (action === "4") {
             this.setPref(`chzzk_latest_saved_${k}`, "");
             this.setPref(`chzzk_latest_scope_${k}`, "");
             this.setPref(`chzzk_latest_sort_${k}`, "");
+            this.setPref(`chzzk_latest_fsort_${k}`, "");
             return "[최신 탭 기본값 복원]";
         }
         if (action === "5") {
             this.setPref(`chzzk_pop_saved_${k}`, "");
             this.setPref(`chzzk_pop_scope_${k}`, "");
             this.setPref(`chzzk_pop_sort_${k}`, "");
+            this.setPref(`chzzk_pop_fsort_${k}`, "");
             this.setPref(`chzzk_latest_saved_${k}`, "");
             this.setPref(`chzzk_latest_scope_${k}`, "");
             this.setPref(`chzzk_latest_sort_${k}`, "");
+            this.setPref(`chzzk_latest_fsort_${k}`, "");
             return "[두 탭 모두 기본값 복원]";
         }
         return "";
@@ -284,14 +304,14 @@ class DefaultExtension extends MProvider {
     }
 
     getPopular(page) {
-        const { popSaved, popScope, popSort } = this.tabPrefs;
-        if (popSaved && popScope === "following") return this.followingList("", page);
+        const { popSaved, popScope, popSort, popFollowSort } = this.tabPrefs;
+        if (popSaved && popScope === "following") return this.followingList("", page, "", popFollowSort);
         return this.liveList(popSaved ? popSort : "POPULAR", page);
     }
 
     getLatestUpdates(page) {
-        const { latestSaved, latestScope, latestSort } = this.tabPrefs;
-        if (latestSaved && latestScope === "following") return this.followingList("", page);
+        const { latestSaved, latestScope, latestSort, latestFollowSort } = this.tabPrefs;
+        if (latestSaved && latestScope === "following") return this.followingList("", page, "", latestFollowSort);
         return this.liveList(latestSaved ? latestSort : "LATEST", page);
     }
 
@@ -387,6 +407,10 @@ class DefaultExtension extends MProvider {
                 values: LIVE_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
             },
             {
+                type_name: "SelectFilter", type: "follow_sort", name: "팔로우 정렬", state: 0,
+                values: FOLLOW_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+            },
+            {
                 type_name: "SelectFilter", type: "tab_save", name: "인기/최신 탭 저장", state: 0,
                 values: TAB_SAVE_OPTIONS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
             }
@@ -407,9 +431,10 @@ class DefaultExtension extends MProvider {
         const q = String(query || "").trim();
         const scope = this.filterValue(filters, "scope", "all");
         const sort = this.filterValue(filters, "live_sort", "POPULAR");
-        const notice = page === 1 ? this.applyTabSave(filters, scope, sort) : "";
+        const followSort = this.filterValue(filters, "follow_sort", "LIVE_FIRST");
+        const notice = page === 1 ? this.applyTabSave(filters, scope, sort, followSort) : "";
 
-        if (scope === "following") return this.followingList(q, page, notice);
+        if (scope === "following") return this.followingList(q, page, notice, followSort);
         if (!q) return this.liveList(sort, page, notice); // no keyword: browse live streams
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
 
@@ -441,8 +466,8 @@ class DefaultExtension extends MProvider {
         return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
     }
 
-    // Followed streamers of the logged-in account, live ones first. The keyword filters by nickname.
-    async followingList(q, page, notice = "") {
+    // Followed streamers of the logged-in account, with online/offline status labels and sorting.
+    async followingList(q, page, notice = "", followSort = "LIVE_FIRST") {
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
         if (!this.pref("nid_aut") || !this.pref("nid_ses"))
             throw new Error("팔로우 스트리머를 보려면 확장 설정에 NID_AUT와 NID_SES를 입력해 주세요.");
@@ -454,13 +479,35 @@ class DefaultExtension extends MProvider {
             const channel = (row && row.channel) || row;
             const id = (row && row.channelId) || (channel && channel.channelId) || "";
             if (!/^[0-9a-f]{32}$/.test(id) || seen.has(id)) continue;
-            const name = String((channel && channel.channelName) || "").trim() || id;
-            if (needle && !name.toLowerCase().includes(needle)) continue;
+            const rawName = String((channel && channel.channelName) || "").trim() || id;
+            if (needle && !rawName.toLowerCase().includes(needle)) continue;
             seen.add(id);
             const isLive = !!((row.streamer && row.streamer.openLive) || (channel && channel.openLive));
-            (isLive ? live : offline).push({ name, link: this.channelLink(id), imageUrl: coverUrl(channel && channel.channelImageUrl) });
+            const statusText = isLive ? "온라인" : "오프라인";
+            const item = {
+                rawName,
+                isLive,
+                card: {
+                    name: `${rawName} · ${statusText}`,
+                    link: this.channelLink(id),
+                    imageUrl: coverUrl(channel && channel.channelImageUrl)
+                }
+            };
+            (isLive ? live : offline).push(item);
         }
-        const all = live.concat(offline);
+
+        let ordered;
+        if (followSort === "NAME") {
+            ordered = live.concat(offline).sort((a, b) => compareKoreanName(a.rawName, b.rawName));
+        } else if (followSort === "LIVE_NAME") {
+            live.sort((a, b) => compareKoreanName(a.rawName, b.rawName));
+            offline.sort((a, b) => compareKoreanName(a.rawName, b.rawName));
+            ordered = live.concat(offline);
+        } else {
+            ordered = live.concat(offline);
+        }
+
+        const all = ordered.map(x => x.card);
         const start = (page - 1) * PAGE_SIZE;
         const slice = all.slice(start, start + PAGE_SIZE);
         if (page === 1 && notice) {
