@@ -859,11 +859,11 @@ class DefaultExtension extends MProvider {
             {
                 key: "cb_cookie",
                 editTextPreference: {
-                    title: "Chaturbate 쿠키 (선택)",
-                    summary: "웹뷰 로그인 후에도 팔로우 목록이 비로그인으로 뜰 때 sessionid 값을 붙여넣으세요.",
+                    title: "Chaturbate 쿠키",
+                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                     value: "sessionid=",
                     dialogTitle: "sessionid",
-                    dialogMessage: "sessionid 값을 입력하세요."
+                    dialogMessage: "개발자도구 > 어플리케이션 > sessionid 값을 넣으세요."
                 }
             }
         ];
