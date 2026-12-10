@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.13",
+        "version": "1.3.14",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -21,9 +21,9 @@ const PER_PAGE = 60;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
 const GENDERS = [
+    ["", "전체"],
     ["f", "여성"],
     ["c", "커플"],
-    ["", "전체"],
 ];
 
 const HASHTAGS = [
@@ -162,7 +162,7 @@ class DefaultExtension extends MProvider {
     saveTabPrefix(prefix, opts) {
         var k = this.sourceKey;
         this.setPref("cb_" + prefix + "_saved_" + k, "1");
-        this.setPref("cb_" + prefix + "_gender_" + k, this.encodeVal(opts.gender ?? "f"));
+        this.setPref("cb_" + prefix + "_gender_" + k, this.encodeVal(opts.gender ?? ""));
         this.setPref("cb_" + prefix + "_tag_" + k, this.encodeVal(opts.hashtag ?? ""));
         this.setPref("cb_" + prefix + "_show_" + k, this.encodeVal(opts.show ?? ""));
         this.setPref("cb_" + prefix + "_sort_" + k, this.encodeVal(opts.sortBy ?? "default"));
@@ -360,7 +360,6 @@ class DefaultExtension extends MProvider {
             return !r.length || r.some(function (x) { return x && x.is_following === true; });
         };
 
-        // 1) 정상 동작이 확인된 팔로우(라이브) 목록을 먼저 확보
         var liveUrl = base + "&follow=true&enable_recommendations=false";
         if (opts.gender) liveUrl += "&genders=" + encodeURIComponent(opts.gender);
         if (opts.hashtag) liveUrl += "&hashtags=" + encodeURIComponent(opts.hashtag);
@@ -379,12 +378,9 @@ class DefaultExtension extends MProvider {
             return { rooms: liveRooms, total_count: (liveData && liveData.total_count) || liveRooms.length };
         }
 
-        // 2) 오프라인 포함/전용: 이미 팔로우로 확인된 유저명 집합을 기준으로 삼아 비팔로우 방 유입 차단
-        var followedSet = {};
         var merged = [], seen = {};
         for (var i = 0; i < liveRooms.length; i++) {
             var lr = liveRooms[i];
-            followedSet[lr.username] = true;
             if (!seen[lr.username]) {
                 seen[lr.username] = true;
                 merged.push(lr);
@@ -397,7 +393,6 @@ class DefaultExtension extends MProvider {
             for (var j = 0; j < offRooms.length; j++) {
                 var oroom = offRooms[j];
                 if (!oroom || !oroom.username || oroom.is_following !== true) continue;
-                followedSet[oroom.username] = true;
                 if (!seen[oroom.username]) {
                     seen[oroom.username] = true;
                     merged.push(Object.assign({}, oroom, {
@@ -407,7 +402,6 @@ class DefaultExtension extends MProvider {
             }
         } catch (e) {}
 
-        // 3) 팔로우 웹페이지에서 누락된 오프라인 팔로우 유저명 보완
         var pageFollows = await this.fetchFollowedCamsHtml();
         for (var k = 0; k < pageFollows.length; k++) {
             var uname = pageFollows[k];
@@ -460,8 +454,6 @@ class DefaultExtension extends MProvider {
             }
         }
 
-        // 시청자 수 내림차순 정렬.
-        // 현재 API에서 받아온 페이지 안에서 정렬하며, 전체 페이지를 통합 정렬하지는 않음.
         if (opts.sortBy === "viewers") {
             rooms.sort(function (a, b) {
                 return (Number(b.num_users) || 0) - (Number(a.num_users) || 0);
@@ -550,10 +542,10 @@ class DefaultExtension extends MProvider {
     async search(query, page, filters) {
         var text = String(query || "").trim();
 
-        var gender = this.pick(filters, "성별", "f");
-        var hashtag = this.pick(filters, "해시태그", "");
-        var show = this.pick(filters, "표시", "");
         var sortBy = this.pick(filters, "정렬", "default");
+        var gender = this.pick(filters, "성별", "");
+        var show = this.pick(filters, "표시", "");
+        var hashtag = this.pick(filters, "해시태그", "");
         var notice = page === 1 ? this.applyTabSave(filters, {
             gender: gender,
             hashtag: hashtag,
@@ -840,15 +832,15 @@ class DefaultExtension extends MProvider {
             },
             {
                 type_name: "SelectFilter",
-                name: "성별",
+                name: "정렬",
                 state: 0,
-                values: options(GENDERS)
+                values: options(SORT_OPTIONS)
             },
             {
                 type_name: "SelectFilter",
-                name: "해시태그",
+                name: "성별",
                 state: 0,
-                values: options(HASHTAGS)
+                values: options(GENDERS)
             },
             {
                 type_name: "SelectFilter",
@@ -858,9 +850,9 @@ class DefaultExtension extends MProvider {
             },
             {
                 type_name: "SelectFilter",
-                name: "정렬",
+                name: "해시태그",
                 state: 0,
-                values: options(SORT_OPTIONS)
+                values: options(HASHTAGS)
             },
             {
                 type_name: "SelectFilter",
