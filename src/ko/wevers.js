@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://weverse.io",
     "apiUrl": "https://global.apis.naver.com/weverse/wevweb",
     "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=weverse.io",
-    "version": "0.2.0",
+    "version": "0.7.1",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -76,6 +76,8 @@ function _b64(bytes) {
     return s;
 }
 
+const _API_URL = "https://global.apis.naver.com/weverse/wevweb";
+const _BASE_URL = "https://weverse.io";
 const _APP_ID = "be4d79eb8fc7bd008ee82c8ec4ff6fd4";
 const _SIGN_KEY = "1b9cb6378d959b45714bec49971ade22e6e24e42";
 const _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -88,71 +90,212 @@ class DefaultExtension extends MProvider {
     }
 
     getHeaders(url) {
-        return { "User-Agent": _UA, "Referer": this.source.baseUrl + "/", "Origin": this.source.baseUrl };
+        return { "User-Agent": _UA, "Referer": _BASE_URL + "/", "Origin": _BASE_URL };
     }
 
-    // 위버스 웹 API 서명: wmsgpad(타임스탬프) + wmd(HMAC-SHA1)
-    _sign(path, params) {
+    // 위버스 웹 API 서명: (경로+쿼리)[:255] + wmsgpad 를 HMAC-SHA1 → base64 → wmd
+    _sign(path, params, key) {
         const q = [];
-        const all = Object.assign({ appId: _APP_ID, language: "ko", os: "WEB", platform: "WEB", wpf: "pc" }, params || {});
+        const all = Object.assign({ appId: _APP_ID, language: "ko", platform: "WEB", wpf: "pc" }, params || {});
         for (const k in all) q.push(k + "=" + encodeURIComponent(all[k]));
+        const pathQuery = path + "?" + q.join("&");
         const ts = String(Date.now());
-        let url = this.source.apiUrl + path + "?" + q.join("&") + "&wmsgpad=" + ts;
-        const wmd = _b64(_hmacSha1(_SIGN_KEY, url.substring(0, 255) + ts));
-        return url + "&wmd=" + encodeURIComponent(wmd);
+        const wmd = _b64(_hmacSha1(key || _SIGN_KEY, pathQuery.substring(0, 255) + ts));
+        return _API_URL + pathQuery + "&wmsgpad=" + ts + "&wmd=" + encodeURIComponent(wmd);
     }
 
     _apiHeaders() {
         const h = this.getHeaders();
-        h["Accept"] = "application/json";
+        h["Accept"] = "application/json, text/plain, */*";
+        h["WEV-device-Id"] = "1";
+        h["WEV-wdm-v2"] = "off";
+        h["WEV-open-community"] = "A";
+        h["WEV-timezone-id"] = "Asia/Seoul";
         const token = String(this._pref("access_token") || "").trim();
         if (token) h["Authorization"] = "Bearer " + token;
         return h;
     }
 
-    async _getJson(path, params) {
+    // 위버스 웹 스크립트에서 서명 키 후보(40자리 16진수) 찾기
+    async _discoverKeys() {
+        if (this._disc) return this._disc;
+        const found = [];
+        try {
+            const client = new Client();
+            const home = await client.get(_BASE_URL + "/", this.getHeaders());
+            const html = String(home.body || "");
+            const srcs = [];
+            const re = /src="([^"]+\.js[^"]*)"/g;
+            let m;
+            while ((m = re.exec(html)) !== null) {
+                let u = m[1];
+                if (u.indexOf("//") === 0) u = "https:" + u;
+                else if (u.indexOf("http") !== 0) u = _BASE_URL + (u.charAt(0) === "/" ? "" : "/") + u;
+                if (srcs.indexOf(u) < 0) srcs.push(u);
+            }
+            this._dbg = "html " + html.length + "자, 스크립트 " + srcs.length + "개";
+            srcs.sort((a, b) => (/main/.test(b) ? 1 : 0) - (/main/.test(a) ? 1 : 0));
+            for (const u of srcs.slice(0, 10)) {
+                try {
+                    const js = await client.get(u, this.getHeaders());
+                    const body = String(js.body || "");
+                    const kr = /["']([a-fA-F0-9]{40})["']/g;
+                    let k;
+                    while ((k = kr.exec(body)) !== null) {
+                        if (found.indexOf(k[1]) < 0) found.push(k[1]);
+                    }
+                    if (found.length >= 6) break;
+                } catch (e) { /* 다음 스크립트 */ }
+            }
+        } catch (e) { /* 키를 못 찾으면 기본 키만 사용 */ }
+        this._disc = found;
+        return found;
+    }
+
+    async _getJson(path, params, post) {
         const client = new Client();
-        const res = await client.get(this._sign(path, params), this._apiHeaders());
-        if (res.statusCode !== 200) {
-            throw new Error("위버스 요청 실패 (HTTP " + res.statusCode + ") — 주소/서명 방식이 바뀌었을 수 있습니다");
+        const manual = String(this._pref("sign_key") || "").trim();
+        const first = this._key || manual || _SIGN_KEY;
+        const call = (k) => post
+            ? client.post(this._sign(path, params, k), Object.assign(this._apiHeaders(), { "Content-Type": "application/json" }), "{}")
+            : client.get(this._sign(path, params, k), this._apiHeaders());
+        let res = await call(first);
+        if ((res.statusCode === 403 || res.statusCode === 401) && !this._key) {
+            const cands = await this._discoverKeys();
+            for (const k of cands) {
+                if (k === first) continue;
+                const r2 = await call(k);
+                if (r2.statusCode !== 403 && r2.statusCode !== 401) { this._key = k; res = r2; break; }
+            }
+        } else if (res.statusCode === 200 && !this._key) {
+            this._key = first;
         }
-        return JSON.parse(res.body);
+        if (res.statusCode !== 200) {
+            const snip = String(res.body || "").replace(/\s+/g, " ").substring(0, 160);
+            throw new Error("HTTP " + res.statusCode + " @ " + path +
+                (this._disc ? " (키 후보 " + this._disc.length + "개, " + (this._dbg || "") + ")" : "") +
+                (snip ? " 응답: " + snip : "") +
+                (String(this._pref("access_token") || "").trim() ? "" : " [토큰 미설정]"));
+        }
+        try { return JSON.parse(res.body); } catch (e) { throw new Error("JSON 해석 실패 @ " + path); }
+    }
+
+    // 여러 후보 주소를 차례로 시도
+    async _tryPaths(paths, params) {
+        const errs = [];
+        for (const pth of paths) {
+            try { const r = await this._getJson(pth, params); this._lastPath = pth; return r; } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
+        }
+        throw new Error("위버스 요청 실패: " + errs.join(" | "));
     }
 
     async _community(code) {
-        const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
-        if (!j || !j.communityId) throw new Error("아티스트를 찾지 못했습니다: " + code);
-        return { id: j.communityId, code: code };
+        const errs = [];
+        try {
+            const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
+            if (j && j.communityId) return { id: j.communityId, code: code };
+            errs.push("communityId 없음");
+        } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
+        // 대체: 웹 페이지에 들어 있는 communityId 찾기
+        try {
+            const client = new Client();
+            const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
+            const m = String(res.body || "").match(/"communityId"\s*:\s*(\d+)/);
+            if (m) return { id: m[1], code: code };
+            errs.push("페이지에서 communityId를 못 찾음(HTTP " + res.statusCode + ")");
+        } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
+        throw new Error("아티스트(" + code + ") 조회 실패: " + errs.join(" | "));
     }
 
-    _card(code, tab) {
-        const t = tab || "media";
-        return { name: t === "live" ? code + " (라이브)" : code, link: this._linkFor(code, t), imageUrl: "" };
-    }
-
-    _codes() {
-        const raw = String(this._pref("artists") || "bts,seventeen,txt,enhypen,newjeans,lesserafim");
-        return raw.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    _card(code, name) {
+        return { name: name || code, link: this._linkFor(code), imageUrl: "" };
     }
 
     _codeFromLink(link) {
-        const m = String(link).match(/weverse\.io\/([^\/?#]+)/);
-        return m ? m[1] : String(link);
+        const m = String(link).match(/weverse\.io\/([^\/?#\s|]+)/i);
+        return m ? m[1].toLowerCase() : String(link).trim().toLowerCase();
     }
 
-    // 주소의 탭 구분: /live 면 라이브, 그 외는 미디어
-    _tabFromLink(link) {
-        const m = String(link).match(/weverse\.io\/[^\/?#]+\/(live|media)/);
-        return m ? m[1] : "media";
-    }
+    _tabFromLink(link) { return "live"; } // 미디어 탭은 지원하지 않음
 
-    _linkFor(code, tab) {
-        return this.source.baseUrl + "/" + code + "/" + (tab || "media");
+    _linkFor(code) { return _BASE_URL + "/" + code + "/live"; }
+
+    // ---- 아티스트 목록 저장/추가/삭제 (확장 설정) ----
+    _read(key) {
+        try { return String(new SharedPreferences().getString(key, "") || ""); } catch (e) { return ""; }
+    }
+    _write(key, val) {
+        try { new SharedPreferences().setString(key, val); } catch (e) {}
+    }
+    _num(key) { return parseInt(this._read(key), 10) || 0; }
+    _addKey() { return "weverse_add_" + this._num("weverse_add_n"); }
+    _remKey(list) {
+        const str = list.map(a => a.code + "=" + (a.name || "")).join("|");
+        let h = 0;
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+        return "weverse_remove_" + this._num("weverse_rem_n") + "_" + (h >>> 0).toString(36);
+    }
+    _storedList() {
+        let list = null;
+        try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
+        if (!Array.isArray(list)) list = [{ code: "hebi", name: "" }]; // 처음 실행: hebi 기본 등록
+        return list;
+    }
+    _parseAdd(text) {
+        const out = [];
+        String(text || "").split(/[\n,;]+/).forEach(part => {
+            const bar = part.indexOf("|");
+            const left = (bar >= 0 ? part.substring(0, bar) : part).trim();
+            const name = bar >= 0 ? part.substring(bar + 1).trim().substring(0, 40) : "";
+            if (!left) return;
+            const m = left.match(/weverse\.io\/([^\/?#\s]+)/i);
+            const code = (m ? m[1] : left).trim().toLowerCase();
+            if (/^[a-z0-9._-]+$/.test(code)) out.push({ code: code, name: name });
+        });
+        return out;
+    }
+    // 설정에서 입력한 추가/삭제를 반영하고 현재 목록을 돌려준다
+    _sync() {
+        const memo = this._syncMemo;
+        if (memo && Date.now() - memo.at < 1500) return memo.list.slice();
+        if (this._syncing) return this._storedList();
+        this._syncing = true;
+        try {
+            const out = this._syncInner();
+            this._syncMemo = { at: Date.now(), list: out };
+            return out.slice();
+        } catch (e) {
+            return this._storedList();
+        } finally {
+            this._syncing = false;
+        }
+    }
+    _syncInner() {
+        let list = this._storedList();
+        let changed = false;
+        const marked = this._pref(this._remKey(list));
+        if (marked && marked.length && typeof marked !== "string") {
+            list = list.filter(a => marked.indexOf(a.code) === -1);
+            this._write("weverse_rem_n", String(this._num("weverse_rem_n") + 1));
+            changed = true;
+        }
+        const added = this._parseAdd(this._pref(this._addKey()));
+        if (added.length) {
+            added.forEach(a => {
+                const i = list.findIndex(x => x.code === a.code);
+                if (i >= 0) { a.name = a.name || list[i].name; list.splice(i, 1); }
+                list.push(a);
+            });
+            this._write("weverse_add_n", String(this._num("weverse_add_n") + 1));
+            changed = true;
+        }
+        if (changed || !this._read("weverse_artists")) this._write("weverse_artists", JSON.stringify(list));
+        return list;
     }
 
     async getPopular(page) {
         if (page > 1) return { list: [], hasNextPage: false };
-        return { list: this._codes().map(c => this._card(c)), hasNextPage: false };
+        return { list: this._sync().map(a => this._card(a.code, a.name)), hasNextPage: false };
     }
 
     async getLatestUpdates(page) { return this.getPopular(page); }
@@ -162,42 +305,62 @@ class DefaultExtension extends MProvider {
         const q = String(query || "").trim().toLowerCase();
         if (!q) return this.getPopular(1);
         // 아티스트 주소 코드(예: bts)를 입력하거나 위버스 주소를 붙여넣기
-        return { list: [this._card(this._codeFromLink(q), this._tabFromLink(q))], hasNextPage: false };
+        return { list: [this._card(this._codeFromLink(q))], hasNextPage: false };
     }
 
     async getDetail(url) {
         const code = this._codeFromLink(url);
-        const tab = this._tabFromLink(url);
+        const tab = "live";
         const com = await this._community(code);
         const chapters = [];
-        let cursor = null;
-        for (let i = 0; i < 5; i++) {
+        const seen = {};
+        let skipped = 0, pages = 0, total = 0;
+        let next = null;
+        const base = "/post/v1.0/community-" + com.id;
+        const paths = [base + "/liveTabPosts", base + "/artistTabPosts"];
+        let okPath = null;
+        for (let i = 0; i < 60; i++) {
             const params = { fieldSet: "postsV1", filterType: "ALL", pagingType: "CURSOR", limit: "20" };
-            if (cursor) params.after = cursor;
-            const path = tab === "live"
-                ? "/post/v1.0/community-" + com.id + "/liveTabPosts"
-                : "/media/v1.0/community-" + com.id + "/more";
-            const j = await this._getJson(path, params);
+            if (next) { for (const k in next) params[k] = next[k]; }
+            const j = okPath ? await this._getJson(okPath, params) : await this._tryPaths(paths, params);
+            if (!okPath) okPath = this._lastPath; // 처음 성공한 주소를 이후 페이지에도 사용
+            pages++;
             const posts = (j && j.data) || [];
+            total += posts.length;
             for (const p of posts) {
                 const ext = p.extension || {};
-                const vid = (ext.mediaInfo && ext.mediaInfo.video) || ext.video || ext.videoLive || ext.live;
-                if (!vid) continue;
+                let vid = (ext.mediaInfo && ext.mediaInfo.video) || ext.video || ext.videoLive || ext.live;
+                if (!vid) {
+                    for (const k in ext) {
+                        const v = ext[k];
+                        if (v && typeof v === "object" && (v.videoId || v.infraVideoId)) { vid = v; break; }
+                    }
+                }
+                const ptype = String(p.postType || p.type || "");
+                if (!vid && !/LIVE|VIDEO|MEDIA|VOD/i.test(ptype)) { skipped++; continue; }
+                if (seen[p.postId]) continue;
+                seen[p.postId] = true;
+                const v = vid || {};
                 chapters.push({
-                    name: (p.title || (ext.mediaInfo && ext.mediaInfo.title) || vid.title || p.postId),
-                    url: JSON.stringify({ postId: p.postId, videoId: vid.videoId || "", tab: tab }),
-                    dateUpload: (p.createdAt || vid.onAirStartAt) ? String(p.createdAt || vid.onAirStartAt) : null,
-                    scanlator: tab === "live" ? "LIVE" : (vid.type || null)
+                    name: (p.title || (ext.mediaInfo && ext.mediaInfo.title) || v.title || p.postId),
+                    url: JSON.stringify({ postId: p.postId, videoId: v.videoId || "", infra: v.infraVideoId || "", tab: tab }),
+                    dateUpload: (p.createdAt || v.onAirStartAt) ? String(p.createdAt || v.onAirStartAt) : null,
+                    scanlator: tab === "live" ? "LIVE" : (v.type || null)
                 });
             }
-            cursor = j && j.paging && j.paging.nextParams && j.paging.nextParams.after;
-            if (!cursor || posts.length === 0) break;
+            const np = j && j.paging && j.paging.nextParams;
+            if (!np || typeof np !== "object" || Object.keys(np).length === 0 || posts.length === 0) break;
+            next = np;
         }
+        // 최신순으로 정렬하고, 앱이 제목 속 숫자를 회차 번호로 오해하지 않도록 앞에 순번을 붙인다
+        chapters.sort((a, b) => (Number(b.dateUpload) || 0) - (Number(a.dateUpload) || 0));
+        const n = chapters.length;
+        chapters.forEach((c, i) => { c.name = (n - i) + "화 " + c.name; });
         return {
             name: code,
-            link: this._linkFor(code, tab),
+            link: this._linkFor(code),
             imageUrl: "",
-            description: "Weverse " + code + (tab === "live" ? " 라이브" : " 미디어") + " (공개 영상만 재생됩니다)",
+            description: "Weverse " + code + " 라이브" + " (공개 영상만 재생됩니다) · 게시글 " + total + "개 중 영상 " + chapters.length + "개, 영상 아님 " + skipped + "개 제외 (" + pages + "페이지)",
             author: code,
             genre: ["Weverse"],
             status: 5,
@@ -209,7 +372,7 @@ class DefaultExtension extends MProvider {
         let info;
         try { info = JSON.parse(url); } catch (e) { throw new Error("잘못된 회차 주소입니다"); }
         if (!info.videoId && !info.postId) throw new Error("재생할 영상 ID가 없습니다");
-        const headers0 = { "User-Agent": _UA, "Referer": this.source.baseUrl + "/" };
+        const headers0 = { "User-Agent": _UA, "Referer": _BASE_URL + "/" };
         // 라이브 다시보기: 재생 정보 API에서 m3u8 주소를 찾는다 (실패하면 일반 VOD 방식으로)
         if (info.tab === "live" && info.postId) {
             try {
@@ -228,43 +391,131 @@ class DefaultExtension extends MProvider {
             } catch (e) { /* 아래 VOD 방식으로 계속 */ }
         }
         if (!info.videoId) throw new Error("라이브 재생 주소를 찾지 못했습니다 — 멤버십 전용이거나 아직 다시보기가 없는 영상일 수 있습니다");
-        const inKeyJson = await this._getJson("/video/v1.1/vod/" + info.videoId + "/inKey", { preview: "false" });
+        if (!info.infra && info.postId) {
+            // 목록 응답에는 재생용 infraVideoId가 없을 수 있어 게시글 상세에서 가져온다
+            try {
+                const pj = await this._getJson("/post/v1.0/post-" + info.postId, { fieldSet: "postV1" });
+                const pv = (pj.extension && (pj.extension.video || pj.extension.videoLive || pj.extension.live)) || {};
+                if (pv.infraVideoId) info.infra = pv.infraVideoId;
+                if (pv.videoId) info.videoId = pv.videoId;
+                info._vkeys = Object.keys(pv).join(",");
+            } catch (e) { info._perr = String(e && e.message ? e.message : e); }
+        }
+        const inKeyJson = await this._getJson("/video/v1.1/vod/" + info.videoId + "/inKey", { preview: "false" }, true);
         const inKey = inKeyJson && inKeyJson.inKey;
         if (!inKey) throw new Error("재생 키를 받지 못했습니다 — 멤버십 전용이거나 로그인이 필요한 영상일 수 있습니다");
         const client = new Client();
-        const playUrl = "https://apis.naver.com/rmcnmv/rmcnmv/vod/play/v2.0/" + info.videoId + "?key=" + encodeURIComponent(inKey);
+        const vodId = info.infra || info.videoId;
+        const playUrl = "https://apis.naver.com/rmcnmv/rmcnmv/vod/play/v2.0/" + vodId + "?key=" + encodeURIComponent(inKey) +
+            "&sid=2019&nonce=" + Date.now() + "&devt=html5_pc&prv=N&aup=N&stpb=N&cpl=ko&env=prod&lc=ko&adi=%5B%5D&adu=%2F";
         const res = await client.get(playUrl, this.getHeaders());
         if (res.statusCode !== 200) throw new Error("영상 정보를 불러오지 못했습니다 (HTTP " + res.statusCode + ")");
         const play = JSON.parse(res.body);
-        const headers = { "User-Agent": _UA, "Referer": this.source.baseUrl + "/" };
+        if (play.errorCode) {
+            throw new Error("재생 정보 오류 " + play.errorCode + ": " + (play.errorMessage || "") +
+                " (사용한 ID: " + vodId + (info.infra ? "" : ", infraVideoId 없음") + (info._vkeys ? ", 영상필드[" + info._vkeys + "]" : "") + (info._perr ? ", 상세조회 실패: " + info._perr : "") + ")");
+        }
+        const headers = { "User-Agent": _UA, "Referer": _BASE_URL + "/" };
         const videos = [];
         const list = (play.videos && play.videos.list) || [];
         for (const v of list) {
             if (!v.source) continue;
             const label = (v.encodingOption && v.encodingOption.name) || (v.encodingOption && v.encodingOption.height ? v.encodingOption.height + "p" : "MP4");
-            videos.push({ url: v.source, originalUrl: v.source, quality: label, headers: headers });
+            const hgt = (v.encodingOption && Number(v.encodingOption.height)) || parseInt(String(label).replace(/[^0-9]/g, ""), 10) || 0;
+            videos.push({ url: v.source, originalUrl: v.source, quality: label, headers: headers, _h: hgt, _br: Number(v.bitrate && v.bitrate.video) || 0 });
+        }
+        const streams = play.streams || [];
+        for (const st of streams) {
+            if (!st || !st.source) continue;
+            const keyCount = Array.isArray(st.keys) ? st.keys.length : (st.keys ? 1 : 0);
+            if (keyCount > 0 || st.drmType) continue; // DRM 스트림은 지원하지 않음
+            if (/m3u8/.test(st.source) || /HLS/i.test(String(st.type || ""))) {
+                videos.push({ url: st.source, originalUrl: st.source, quality: "HLS", headers: headers, _h: 0, _br: 0 });
+            }
         }
         const subs = [];
         const caps = (play.captions && play.captions.list) || [];
         for (const c of caps) {
-            if (c.source) subs.push({ file: c.source, label: c.label || c.language || "자막" });
+            if (!c.source) continue;
+            const lang = String(c.language || c.locale || c.code || "").toLowerCase();
+            const lbl = String(c.label || c.language || "자막");
+            const isKo = lang.indexOf("ko") === 0 || /한국어|korean|\[ko/i.test(lbl);
+            subs.push({ file: c.source, label: isKo ? "한국어" : lbl, _ko: isKo ? 1 : 0 });
         }
-        if (subs.length) videos.forEach(v => { v.subtitles = subs; });
-        if (!videos.length) throw new Error("재생 가능한 영상이 없습니다 (DRM/멤버십 영상은 지원하지 않습니다)");
+        // 한국어 자막을 맨 앞으로 (앱이 첫 번째 자막을 기본으로 고르도록)
+        subs.sort((a, b) => b._ko - a._ko);
+        const cleanSubs = subs.map(x => ({ file: x.file, label: x.label }));
+        if (cleanSubs.length) videos.forEach(v => { v.subtitles = cleanSubs; });
+        // 가장 높은 화질을 맨 앞으로 (앱이 첫 번째 영상을 기본으로 재생)
+        videos.sort((a, b) => (b._h - a._h) || (b._br - a._br));
+        videos.forEach(v => { delete v._h; delete v._br; });
+        if (!videos.length) {
+            const sum = streams.map(x => (x && x.type ? x.type : "?") + (x && x.source ? "" : "(주소없음)") +
+                (Array.isArray(x && x.keys) ? "(keys " + x.keys.length + ")" : "") + (x && x.drmType ? "(drm " + x.drmType + ")" : "")).join(",");
+            throw new Error("재생 가능한 영상이 없습니다 — 응답 요약: 키[" + Object.keys(play).join(",") + "] mp4 " + list.length +
+                "개, streams[" + sum + "] " + JSON.stringify(play).substring(0, 200));
+        }
         return videos;
     }
 
     getSourcePreferences() {
+        try {
+            return this._buildPrefs();
+        } catch (e) {
+            return this._basePrefs(this._addKey());
+        }
+    }
+
+    _basePrefs(addKey) {
         return [
-            { key: "artists", editTextPreference: {
-                title: "아티스트 목록", summary: "인기 탭에 표시할 위버스 주소 코드(쉼표로 구분)",
-                value: "bts,seventeen,txt,enhypen,newjeans,lesserafim",
-                dialogTitle: "아티스트 목록", dialogMessage: "예: bts,seventeen (weverse.io/ 뒤의 이름)"
+            { key: addKey, editTextPreference: {
+                title: "➕ 아티스트 추가",
+                summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분합니다.",
+                value: "",
+                dialogTitle: "아티스트 추가",
+                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts"
+            } },
+            { key: "sign_key", editTextPreference: {
+                title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
+                value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
+            } },
+            { key: "access_token", editTextPreference: {
+                title: "액세스 토큰", summary: "본인 계정으로 볼 수 있는 영상이 필요할 때 입력",
+                value: "", dialogTitle: "액세스 토큰", dialogMessage: "이 기기 안에서만 사용됩니다"
+            } }
+        ];
+    }
+
+    _buildPrefs() {
+        const list = this._sync();
+        const prefs = [
+            { key: this._addKey(), editTextPreference: {
+                title: "➕ 아티스트 추가",
+                summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분하고, | 뒤에 표시 이름을 적을 수 있습니다.",
+                value: "",
+                dialogTitle: "아티스트 추가",
+                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts | 방탄소년단 , seventeen"
+            } }
+        ];
+        if (list.length) {
+            const view = list.slice().reverse();
+            prefs.push({ key: this._remKey(list), multiSelectListPreference: {
+                title: "➖ 아티스트 제거",
+                summary: "제거할 아티스트를 선택하고 확인을 누르세요. 선택 없이 확인하면 아무것도 삭제되지 않습니다.",
+                entries: view.map(a => a.name ? a.name + " (" + a.code + ")" : a.code),
+                entryValues: view.map(a => a.code),
+                values: []
+            } });
+        }
+        return prefs.concat([
+            { key: "sign_key", editTextPreference: {
+                title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
+                value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
             } },
             { key: "access_token", editTextPreference: {
                 title: "액세스 토큰(선택)", summary: "본인 계정으로 볼 수 있는 영상이 필요할 때만 입력",
                 value: "", dialogTitle: "액세스 토큰", dialogMessage: "이 기기 안에서만 사용됩니다"
             } }
-        ];
+        ]);
     }
-    }
+}
