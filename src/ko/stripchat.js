@@ -1683,10 +1683,10 @@ class DefaultExtension extends MProvider {
                 key: "cookie",
                 editTextPreference: {
                     title: "Stripchat 쿠키",
-                    summary: "웹뷰 로그인이 전달되지 않을 때, 로그인된 브라우저의 Cookie 값을 붙여넣습니다. 비밀번호와 같은 민감 정보이니 다른 사람에게 공유하지 마세요.",
+                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요",
                     value: "stripchat_com_sessionId=",
                     dialogTitle: "stripchat_com_sessionId",
-                    dialogMessage: "개발자도구 > 어플리케이션 > stripchat_com_sessionId",
+                    dialogMessage: "개발자도구 > 어플리케이션 > stripchat_com_sessionId 값을 넣으세요.",
                     text: "",
                 },
             },
