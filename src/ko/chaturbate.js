@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.7",
+        "version": "1.3.8",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -56,6 +56,27 @@ const HASHTAGS = [
     ["ohmibod", "OhMiBod"],
 ];
 
+const SHOW_OPTIONS = [
+    ["", "전체"],
+    ["new", "신규만"],
+    ["follow", "내 팔로우(라이브)"],
+    ["follow_off", "내 팔로우(오프라인)"],
+];
+
+const SORT_OPTIONS = [
+    ["default", "기본순"],
+    ["viewers", "시청자 많은 순"],
+];
+
+const TAB_SAVE_OPTIONS = [
+    ["0", "저장하지 않음"],
+    ["1", "선택한 조건을 인기 탭에 저장"],
+    ["2", "선택한 조건을 최신 탭에 저장"],
+    ["3", "인기 탭 기본값 복원"],
+    ["4", "최신 탭 기본값 복원"],
+    ["5", "두 탭 모두 기본값 복원"],
+];
+
 const STATUS_TEXT = {
     public: "현재 방송 중",
     private: "프라이빗 쇼 진행 중",
@@ -65,10 +86,143 @@ const STATUS_TEXT = {
     offline: "오프라인",
 };
 
+function labelOf(pairs, value, fallback) {
+    var v = String(value ?? "");
+    for (var i = 0; i < pairs.length; i++) {
+        if (String(pairs[i][0]) === v) return pairs[i][1];
+    }
+    return fallback;
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
         this.client = new Client();
+        this._memPref = {};
+    }
+
+    get sourceKey() {
+        return String((this.source && this.source.id) || "chaturbate");
+    }
+
+    pref(key) {
+        try {
+            var sp = new SharedPreferences();
+            if (typeof sp.getString === "function") {
+                var s = sp.getString(key, "");
+                if (s !== null && s !== undefined && String(s).trim() !== "") return String(s).trim();
+            }
+            var v = sp.get(key);
+            if (v !== null && v !== undefined && String(v).trim() !== "") return String(v).trim();
+        } catch (e) {}
+        return Object.prototype.hasOwnProperty.call(this._memPref, key) ? String(this._memPref[key] ?? "").trim() : "";
+    }
+
+    setPref(key, value) {
+        var str = String(value ?? "");
+        this._memPref[key] = str;
+        try {
+            var sp = new SharedPreferences();
+            if (typeof sp.setString === "function") sp.setString(key, str);
+            if (typeof sp.set === "function") sp.set(key, str);
+        } catch (e) {}
+    }
+
+    encodeVal(val) {
+        return val === "" ? "__EMPTY__" : String(val);
+    }
+
+    decodeVal(raw, fallback) {
+        if (raw === undefined || raw === null || raw === "") return fallback;
+        if (raw === "__EMPTY__") return "";
+        return raw;
+    }
+
+    get tabPrefs() {
+        var k = this.sourceKey;
+        return {
+            hasPop: this.pref("cb_pop_saved_" + k) === "1",
+            popOpts: {
+                gender: this.decodeVal(this.pref("cb_pop_gender_" + k), "f"),
+                hashtag: this.decodeVal(this.pref("cb_pop_tag_" + k), ""),
+                show: this.decodeVal(this.pref("cb_pop_show_" + k), ""),
+                sortBy: this.decodeVal(this.pref("cb_pop_sort_" + k), "viewers"),
+            },
+            hasLatest: this.pref("cb_latest_saved_" + k) === "1",
+            latestOpts: {
+                gender: this.decodeVal(this.pref("cb_latest_gender_" + k), "c"),
+                hashtag: this.decodeVal(this.pref("cb_latest_tag_" + k), ""),
+                show: this.decodeVal(this.pref("cb_latest_show_" + k), ""),
+                sortBy: this.decodeVal(this.pref("cb_latest_sort_" + k), "viewers"),
+            },
+        };
+    }
+
+    saveTabPrefix(prefix, opts) {
+        var k = this.sourceKey;
+        this.setPref("cb_" + prefix + "_saved_" + k, "1");
+        this.setPref("cb_" + prefix + "_gender_" + k, this.encodeVal(opts.gender ?? "f"));
+        this.setPref("cb_" + prefix + "_tag_" + k, this.encodeVal(opts.hashtag ?? ""));
+        this.setPref("cb_" + prefix + "_show_" + k, this.encodeVal(opts.show ?? ""));
+        this.setPref("cb_" + prefix + "_sort_" + k, this.encodeVal(opts.sortBy ?? "default"));
+    }
+
+    clearTabPrefix(prefix) {
+        var k = this.sourceKey;
+        this.setPref("cb_" + prefix + "_saved_" + k, "");
+        this.setPref("cb_" + prefix + "_gender_" + k, "");
+        this.setPref("cb_" + prefix + "_tag_" + k, "");
+        this.setPref("cb_" + prefix + "_show_" + k, "");
+        this.setPref("cb_" + prefix + "_sort_" + k, "");
+    }
+
+    formatOptsSummary(opts) {
+        var parts = [
+            labelOf(GENDERS, opts.gender, "전체"),
+            labelOf(HASHTAGS, opts.hashtag, "전체"),
+            labelOf(SORT_OPTIONS, opts.sortBy, "기본순"),
+        ];
+        if (opts.show) parts.push(labelOf(SHOW_OPTIONS, opts.show, opts.show));
+        return parts.join(" · ");
+    }
+
+    applyTabSave(filters, opts) {
+        var action = String(this.pick(filters, "인기/최신 탭 저장", "0") || "0");
+        var summary = this.formatOptsSummary(opts);
+        if (action === "1") {
+            this.saveTabPrefix("pop", opts);
+            return "[인기 탭 저장] " + summary;
+        }
+        if (action === "2") {
+            this.saveTabPrefix("latest", opts);
+            return "[최신 탭 저장] " + summary;
+        }
+        if (action === "3") {
+            this.clearTabPrefix("pop");
+            return "[인기 탭 기본값 복원]";
+        }
+        if (action === "4") {
+            this.clearTabPrefix("latest");
+            return "[최신 탭 기본값 복원]";
+        }
+        if (action === "5") {
+            this.clearTabPrefix("pop");
+            this.clearTabPrefix("latest");
+            return "[두 탭 모두 기본값 복원]";
+        }
+        return "";
+    }
+
+    buildRoomOpts(opts, extra) {
+        var show = opts.show || "";
+        return Object.assign({
+            gender: opts.gender || "",
+            hashtag: opts.hashtag || "",
+            newCams: show === "new",
+            follow: show === "follow" || show === "follow_off",
+            offline: show === "follow_off",
+            sortBy: opts.sortBy || "default",
+        }, extra || {});
     }
 
     getHeaders(url) {
@@ -150,7 +304,7 @@ class DefaultExtension extends MProvider {
         return value;
     }
 
-    async rooms(page, opts) {
+    async rooms(page, opts, notice) {
         opts = opts || {};
 
         var url = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE +
@@ -207,6 +361,14 @@ class DefaultExtension extends MProvider {
             };
         });
 
+        if (page === 1 && notice) {
+            list.unshift({
+                name: notice,
+                imageUrl: "",
+                link: "/#tab-notice",
+            });
+        }
+
         var total = (data && data.total_count) || 0;
         return {
             list: list,
@@ -252,6 +414,10 @@ class DefaultExtension extends MProvider {
     }
 
     async getPopular(page) {
+        var prefs = this.tabPrefs;
+        if (prefs.hasPop) {
+            return this.rooms(page, this.buildRoomOpts(prefs.popOpts));
+        }
         if (this.setting("cb_popular_follow") === true) {
             return this.rooms(page, { follow: true, sortBy: "viewers" });
         }
@@ -259,39 +425,54 @@ class DefaultExtension extends MProvider {
     }
 
     async getLatestUpdates(page) {
-        return this.rooms(page, { gender: "f", newCams: true });
+        var prefs = this.tabPrefs;
+        if (prefs.hasLatest) {
+            return this.rooms(page, this.buildRoomOpts(prefs.latestOpts));
+        }
+        return this.rooms(page, { gender: "c", sortBy: "viewers" });
     }
 
     async search(query, page, filters) {
         var text = String(query || "").trim();
 
-        // 방 링크를 검색창에 붙여넣으면 해당 방으로 이동
-        var m = text.match(/chaturbate\.com\/([A-Za-z0-9_]+)/i);
-        if (m) {
-            return {
-                list: [{
-                    name: m[1],
-                    imageUrl: "https://thumb.live.mmcdn.com/riw/" + m[1] + ".jpg",
-                    link: "/" + m[1] + "/"
-                }],
-                hasNextPage: false
-            };
-        }
-
         var gender = this.pick(filters, "성별", "f");
         var hashtag = this.pick(filters, "해시태그", "");
         var show = this.pick(filters, "표시", "");
         var sortBy = this.pick(filters, "정렬", "default");
-
-        return this.rooms(page, {
+        var notice = page === 1 ? this.applyTabSave(filters, {
             gender: gender,
             hashtag: hashtag,
-            keywords: text,
-            newCams: show === "new",
-            follow: show === "follow" || show === "follow_off",
-            offline: show === "follow_off",
-            sortBy: sortBy
-        });
+            show: show,
+            sortBy: sortBy,
+        }) : "";
+
+        // 방 링크를 검색창에 붙여넣으면 해당 방으로 이동
+        var m = text.match(/chaturbate\.com\/([A-Za-z0-9_]+)/i);
+        if (m) {
+            var list = [{
+                name: m[1],
+                imageUrl: "https://thumb.live.mmcdn.com/riw/" + m[1] + ".jpg",
+                link: "/" + m[1] + "/"
+            }];
+            if (notice) {
+                list.unshift({
+                    name: notice,
+                    imageUrl: "",
+                    link: "/#tab-notice",
+                });
+            }
+            return {
+                list: list,
+                hasNextPage: false
+            };
+        }
+
+        return this.rooms(page, this.buildRoomOpts({
+            gender: gender,
+            hashtag: hashtag,
+            show: show,
+            sortBy: sortBy,
+        }, { keywords: text }), notice);
     }
 
     user(url) {
@@ -558,21 +739,19 @@ class DefaultExtension extends MProvider {
                 type_name: "SelectFilter",
                 name: "표시",
                 state: 0,
-                values: options([
-                    ["", "전체"],
-                    ["new", "신규만"],
-                    ["follow", "내 팔로우(라이브)"],
-                    ["follow_off", "내 팔로우(오프라인)"]
-                ])
+                values: options(SHOW_OPTIONS)
             },
             {
                 type_name: "SelectFilter",
                 name: "정렬",
                 state: 0,
-                values: options([
-                    ["default", "기본순"],
-                    ["viewers", "시청자 많은 순"]
-                ])
+                values: options(SORT_OPTIONS)
+            },
+            {
+                type_name: "SelectFilter",
+                name: "인기/최신 탭 저장",
+                state: 0,
+                values: options(TAB_SAVE_OPTIONS)
             }
         ];
     }
