@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.10",
+        "version": "1.3.13",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -329,38 +329,134 @@ class DefaultExtension extends MProvider {
         return value;
     }
 
+    async fetchFollowedCamsHtml() {
+        var host = this._host || BASE;
+        var names = [], seen = {};
+        var paths = ["/followed-cams/", "/followed-cams/?offline=true"];
+        for (var i = 0; i < paths.length; i++) {
+            try {
+                var res = await this.client.get(host + paths[i], this.headers(host));
+                if (!res || res.statusCode < 200 || res.statusCode >= 300) continue;
+                var html = String(res.body || "");
+                var re = /href="\/([A-Za-z0-9_]{2,32})\/"/g;
+                var m;
+                while ((m = re.exec(html)) !== null) {
+                    var u = m[1];
+                    if (/^(api|auth|accounts|p|in|tags|b|c|f|m|s|t|sitemap|privacy|terms|2257|help|support|followed-cams)$/i.test(u)) continue;
+                    if (!seen[u]) {
+                        seen[u] = true;
+                        names.push(u);
+                    }
+                }
+            } catch (e) {}
+        }
+        return names;
+    }
+
+    async fetchFollowRooms(page, opts) {
+        var base = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE + "&offset=" + ((page - 1) * PER_PAGE);
+        var check = function (d) {
+            var r = (d && d.rooms) || [];
+            return !r.length || r.some(function (x) { return x && x.is_following === true; });
+        };
+
+        // 1) 정상 동작이 확인된 팔로우(라이브) 목록을 먼저 확보
+        var liveUrl = base + "&follow=true&enable_recommendations=false";
+        if (opts.gender) liveUrl += "&genders=" + encodeURIComponent(opts.gender);
+        if (opts.hashtag) liveUrl += "&hashtags=" + encodeURIComponent(opts.hashtag);
+        var liveData = await this.json(liveUrl, check);
+        var liveRooms = ((liveData && liveData.rooms) || []).filter(function (x) {
+            return x && x.username && x.is_following === true;
+        });
+
+        if (!opts.includeOffline) {
+            if (opts.keywords) {
+                var kw0 = opts.keywords.toLowerCase();
+                liveRooms = liveRooms.filter(function (x) {
+                    return String(x.username || "").toLowerCase().indexOf(kw0) !== -1;
+                });
+            }
+            return { rooms: liveRooms, total_count: (liveData && liveData.total_count) || liveRooms.length };
+        }
+
+        // 2) 오프라인 포함/전용: 이미 팔로우로 확인된 유저명 집합을 기준으로 삼아 비팔로우 방 유입 차단
+        var followedSet = {};
+        var merged = [], seen = {};
+        for (var i = 0; i < liveRooms.length; i++) {
+            var lr = liveRooms[i];
+            followedSet[lr.username] = true;
+            if (!seen[lr.username]) {
+                seen[lr.username] = true;
+                merged.push(lr);
+            }
+        }
+
+        try {
+            var offData = await this.json(base + "&follow=true&offline=true&enable_recommendations=false", check);
+            var offRooms = (offData && offData.rooms) || [];
+            for (var j = 0; j < offRooms.length; j++) {
+                var oroom = offRooms[j];
+                if (!oroom || !oroom.username || oroom.is_following !== true) continue;
+                followedSet[oroom.username] = true;
+                if (!seen[oroom.username]) {
+                    seen[oroom.username] = true;
+                    merged.push(Object.assign({}, oroom, {
+                        current_show: oroom.current_show || "offline"
+                    }));
+                }
+            }
+        } catch (e) {}
+
+        // 3) 팔로우 웹페이지에서 누락된 오프라인 팔로우 유저명 보완
+        var pageFollows = await this.fetchFollowedCamsHtml();
+        for (var k = 0; k < pageFollows.length; k++) {
+            var uname = pageFollows[k];
+            if (seen[uname]) continue;
+            seen[uname] = true;
+            merged.push({
+                username: uname,
+                is_following: true,
+                current_show: "offline",
+                num_users: null,
+                img: "https://thumb.live.mmcdn.com/riw/" + uname + ".jpg"
+            });
+        }
+
+        if (opts.keywords) {
+            var kw = opts.keywords.toLowerCase();
+            merged = merged.filter(function (x) {
+                return String(x.username || "").toLowerCase().indexOf(kw) !== -1;
+            });
+        }
+
+        return { rooms: merged, total_count: merged.length };
+    }
+
     async rooms(page, opts, notice) {
         opts = opts || {};
 
-        var url = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE +
-            "&offset=" + ((page - 1) * PER_PAGE);
-
-        // 성별, 해시태그, 키워드, 신규 방송 조건을 함께 전달
-        if (opts.gender) url += "&genders=" + encodeURIComponent(opts.gender);
-        if (opts.hashtag) url += "&hashtags=" + encodeURIComponent(opts.hashtag);
-        if (opts.keywords) url += "&keywords=" + encodeURIComponent(opts.keywords);
-        if (opts.newCams) url += "&new_cams=true";
-
-        // 팔로우 목록
+        var data;
         if (opts.follow) {
-            url += "&follow=true" + (opts.includeOffline ? "&offline=true" : "");
+            data = await this.fetchFollowRooms(page, opts);
+        } else {
+            var url = "/api/ts/roomlist/room-list/?limit=" + PER_PAGE +
+                "&offset=" + ((page - 1) * PER_PAGE);
+            if (opts.gender) url += "&genders=" + encodeURIComponent(opts.gender);
+            if (opts.hashtag) url += "&hashtags=" + encodeURIComponent(opts.hashtag);
+            if (opts.keywords) url += "&keywords=" + encodeURIComponent(opts.keywords);
+            if (opts.newCams) url += "&new_cams=true";
+            data = await this.json(url, null);
         }
-
-        var data = await this.json(url, opts.follow ? function (d) {
-            var r = (d && d.rooms) || [];
-            return !r.length || r.some(function (x) { return x.is_following; });
-        } : null);
 
         var rooms = (data && data.rooms) || [];
 
         if (opts.follow && page === 1) {
-            if (rooms.length && !rooms.some(function (r) { return r.is_following; })) {
-                throw new Error("팔로우한 방을 보려면 계정에 로그인해야 합니다. 웹뷰를 눌러 Chaturbate가 열리면 로그인한 뒤 돌아와서 다시 시도를 눌러주세요.");
-            }
             if (!rooms.length) {
-                throw new Error(opts.includeOffline
-                    ? "아직 팔로우한 방이 없습니다."
-                    : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요.");
+                throw new Error(opts.offlineOnly
+                    ? "현재 오프라인인 팔로우 방이 없습니다."
+                    : (opts.includeOffline
+                        ? "팔로우한 방이 없거나 로그인이 필요합니다. 쿠키를 확인해 주세요."
+                        : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요."));
             }
         }
 
@@ -379,7 +475,8 @@ class DefaultExtension extends MProvider {
             if (opts.includeOffline) return true;
             return !r.current_show || r.current_show === "public";
         }).map(function (r) {
-            var st = STATUS_TEXT[r.current_show] || (r.current_show ? r.current_show : "온라인");
+            var isOff = !r.current_show || r.current_show === "offline";
+            var st = isOff ? "오프라인" : (STATUS_TEXT[r.current_show] || r.current_show);
             var extra = opts.follow
                 ? " · " + st + (r.num_users != null && r.current_show === "public" ? " (" + r.num_users + "명)" : "")
                 : (r.num_users != null ? " · 시청자 " + r.num_users + "명" : "");
@@ -403,15 +500,6 @@ class DefaultExtension extends MProvider {
             list: list,
             hasNextPage: rooms.length >= PER_PAGE && (!total || page * PER_PAGE < total)
         };
-    }
-
-    setting(key) {
-        try {
-            var v = new SharedPreferences().get(key);
-            return v === true || String(v) === "true";
-        } catch (e) {
-            return false;
-        }
     }
 
     onTv() {
@@ -447,9 +535,6 @@ class DefaultExtension extends MProvider {
         var prefs = this.tabPrefs;
         if (prefs.hasPop) {
             return this.rooms(page, this.buildRoomOpts(prefs.popOpts));
-        }
-        if (this.setting("cb_popular_follow")) {
-            return this.rooms(page, { follow: true, sortBy: "viewers" });
         }
         return this.rooms(page, { gender: "f", sortBy: "viewers" });
     }
@@ -788,14 +873,6 @@ class DefaultExtension extends MProvider {
 
     getSourcePreferences() {
         return [
-            {
-                key: "cb_popular_follow",
-                switchPreferenceCompat: {
-                    title: "인기순 = 팔로우한 방",
-                    summary: "로그인이 필요합니다. 소스를 열고 웹뷰를 눌러(Chaturbate 열림) 로그인한 뒤 뒤로 가기를 누르세요. 로그인 상태는 앱에 저장됩니다.",
-                    value: false
-                }
-            },
             {
                 key: "cb_cookie",
                 editTextPreference: {
