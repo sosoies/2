@@ -8,7 +8,7 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.14",
+        "version": "1.3.15",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/chaturbate.js",
@@ -58,10 +58,8 @@ const HASHTAGS = [
 
 const SHOW_OPTIONS = [
     ["", "전체"],
-    ["new", "신규만"],
     ["follow", "내 팔로우(라이브)"],
     ["follow_all", "내 팔로우(오프라인 포함)"],
-    ["follow_off", "내 팔로우(오프라인만)"],
 ];
 
 const SORT_OPTIONS = [
@@ -219,10 +217,8 @@ class DefaultExtension extends MProvider {
         return Object.assign({
             gender: opts.gender || "",
             hashtag: opts.hashtag || "",
-            newCams: show === "new",
-            follow: show === "follow" || show === "follow_all" || show === "follow_off",
-            includeOffline: show === "follow_all" || show === "follow_off",
-            offlineOnly: show === "follow_off",
+            follow: show === "follow" || show === "follow_all",
+            includeOffline: show === "follow_all",
             sortBy: opts.sortBy || "default",
         }, extra || {});
     }
@@ -438,7 +434,6 @@ class DefaultExtension extends MProvider {
             if (opts.gender) url += "&genders=" + encodeURIComponent(opts.gender);
             if (opts.hashtag) url += "&hashtags=" + encodeURIComponent(opts.hashtag);
             if (opts.keywords) url += "&keywords=" + encodeURIComponent(opts.keywords);
-            if (opts.newCams) url += "&new_cams=true";
             data = await this.json(url, null);
         }
 
@@ -446,11 +441,9 @@ class DefaultExtension extends MProvider {
 
         if (opts.follow && page === 1) {
             if (!rooms.length) {
-                throw new Error(opts.offlineOnly
-                    ? "현재 오프라인인 팔로우 방이 없습니다."
-                    : (opts.includeOffline
-                        ? "팔로우한 방이 없거나 로그인이 필요합니다. 쿠키를 확인해 주세요."
-                        : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요."));
+                throw new Error(opts.includeOffline
+                    ? "팔로우한 방이 없거나 로그인이 필요합니다. 쿠키를 확인해 주세요."
+                    : "현재 라이브 중인 팔로우 방이 없습니다. «내 팔로우(오프라인 포함)»를 선택해 보세요.");
             }
         }
 
@@ -462,8 +455,6 @@ class DefaultExtension extends MProvider {
 
         var list = rooms.filter(function (r) {
             if (!r || !r.username) return false;
-            var isOff = !r.current_show || r.current_show === "offline";
-            if (opts.offlineOnly) return isOff;
             if (opts.includeOffline) return true;
             return !r.current_show || r.current_show === "public";
         }).map(function (r) {
