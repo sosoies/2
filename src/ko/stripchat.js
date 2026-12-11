@@ -1656,7 +1656,7 @@ class DefaultExtension extends MProvider {
             {
                 key: "cookie",
                 editTextPreference: {
-                    title: "Stripchat 로그인 쿠키",
+                    title: "로그인 쿠키",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                     value: "",
                     dialogTitle: "stripchat_com_sessionId",
