@@ -2,9 +2,9 @@ const mangayomiSources = [
   {
     "name": "HentaiMama",
     "id": 1846239075,
-    "lang": "en",
+    "lang": "ko",
     "baseUrl": "https://hentaimama.io",
-    "iconUrl": "https://hentaimama.io/wp-content/themes/dooplay/assets/img/favicon.png?v=3",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://hentaimama.io",
     "typeSource": "single",
     "itemType": 1,
     "version": "1.0.0",
