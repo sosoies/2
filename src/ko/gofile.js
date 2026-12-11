@@ -1071,7 +1071,7 @@ async bunkrVideo(page) {
             prefs.push({
                 key: this.removeKey(links),
                 multiSelectListPreference: {
-                    title: "➖ 링크 제거,
+                    title: "➖ 링크 제거",
                     summary: "제거할 링크를 선택하고 확인을 누르세요.",
                     entries: view.map(function (l) { return l.name || niceOf(l.code); }),
                     entryValues: view.map(function (l) { return l.code; }),
