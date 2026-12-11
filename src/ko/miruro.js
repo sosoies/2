@@ -2580,9 +2580,7 @@ class DefaultExtension extends MProvider {
   }
 
   anissiaMode() {
-    let v = "";
-    try { v = String(this.getPreference("miruro_anissia_mode") || ""); } catch (e) { v = ""; }
-    return v === "off" || v === "debug" ? v : "on";
+    return _prefBool(this, "miruro_anissia_mode", true) ? "on" : "off";
   }
 
   async getAnissiaResult(url) {
@@ -3131,7 +3129,7 @@ assNativeOn() {
     }
     const anissiaTrack = found && found.track ? found.track : null;
     const assTrack = found && found.assTrack && this.assNativeOn() ? found.assTrack : null;   // ASS 원본 트랙은 설정을 켰을 때만
-    const debugTracks = mode === "debug" && found && !anissiaTrack ? [this.anissiaDebugTrack(found.log)] : [];
+    const debugTracks = mode === "on" && found && !anissiaTrack ? [this.anissiaDebugTrack(found.log)] : [];
     const apiKey = this.geminiEnabled() ? this.getGeminiApiKey() : "";
     // 앱 제한시간(약 40초) 안에 끝나도록, 지금까지 쓴 시간을 뺀 나머지를 번역 시간으로 사용
     const geminiBudget = Math.max(4000, Math.min(GEMINI_BUDGET_MS, 35000 - (Date.now() - t0)));
@@ -3457,14 +3455,12 @@ getSourcePreferences() {
       },
       {
         key: "miruro_anissia_mode",
-        listPreference: {
+        checkBoxPreference: {
           title: "애니시아 자막",
-          summary: "애니시아에서 자막을 찾습니다. 찾으면 Gemini 번역은 실행하지 않습니다. '애니시아 제작자 검색 안 함'을 고르면 제작자 블로그는 건너뛰고, 아래 Kairan/Csora 설정이 켜져 있으면 그 블로그만 확인합니다. '진단' 모드는 자막을 못 찾았을 때 그 이유를 자막 목록 맨 끝에 표시합니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 + 실패 시 진단 자막 표시", "사용 안 함"],
-          entryValues: ["on", "debug", "off"],
-        },
-      },
+          summary: "애니시아에서 자막을 찾습니다. 찾으면 Gemini 번역은 실행하지 않으며, 못 찾았을 때 진단 자막을 목록 맨 끝에 표시합니다. 끄면 제작자 블로그는 건너뛰고, 아래 Kairan/Csora 설정이 켜져 있으면 그 블로그만 확인합니다.",
+          value: true,
+    },
+  },
       {
         key: TC_PFX + "_extra_blogs",
         checkBoxPreference: {
