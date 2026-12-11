@@ -442,7 +442,7 @@ class DefaultExtension extends MProvider {
         var changed = false;
 
         if (!links.length) {
-            links.push({ code: "9zi9Hl", name: "" });
+            links.push({ code: "9zi9Hl", name: "Suzu" });
             changed = true;
         }
 
