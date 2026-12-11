@@ -942,7 +942,7 @@ class DefaultExtension extends MProvider {
                 key: "pref_image_quality",
                 listPreference: {
                     title: "이미지 화질",
-                    summary: "%s",
+                    summary: "",
                     valueIndex: 3,
                     entries: ["썸네일 (최소)", "작게", "보통", "원본"],
                     entryValues: ["thumb_mini", "small", "regular", "original"],
@@ -951,11 +951,11 @@ class DefaultExtension extends MProvider {
             {
                 key: "pref_cookie",
                 editTextPreference: {
-                    title: "로그인 쿠키 (PHPSESSID)",
-                    summary: "R-18 열람, 작가 검색, 팔로우/북마크 조회에 필요합니다. 비워 두면 비로그인으로 동작합니다.",
+                    title: "로그인 쿠키",
+                    summary: "R-18 열람 , 팔로우, 북마크 목록을 불러옵니다.",
                     value: "",
-                    dialogTitle: "로그인 쿠키 입력",
-                    dialogMessage: "pixiv.net 에 로그인한 브라우저의 PHPSESSID 값(또는 Cookie 전체)을 붙여 넣으세요.",
+                    dialogTitle: "PHPSESSID",
+                    dialogMessage: "F12 > Application > Cookies > PHPSESSID 값을 넣으세요.",
                 },
             },
         ];
