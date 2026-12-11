@@ -7,24 +7,17 @@ const mangayomiSources = [{
     "typeSource": "single",
     "itemType": 0,
     "isNsfw": true,
-    "version": "0.1.8",
+    "version": "1.0.0",
     "dateFormat": "",
     "dateFormatLocale": "",
     "pkgPath": "manga/src/ko/pixiv.js"
 }];
-
-// Tachiyomi(keiyoushi) Pixiv -> Mangayomi 포팅 (사이트 기본 필터 및 R-18 확장판)
-// 링크 및 단축키 규칙:
-//   /artworks/{id} 또는 aid:{id}      : 단일 작품 (챕터 1개)
-//   /user/{uid}/series/{sid} 또는 sid:{id} : 시리즈 (챕터 = 시리즈 내 작품)
-//   /users/{uid} 또는 user:{id}       : 작가 (챕터 = 작가의 작품 전체)
 
 const PX_BASE = "https://www.pixiv.net";
 const PX_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const PX_UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PX_QUALITY = ["thumb_mini", "small", "regular", "original"];
 
-// getFilterList 의 인덱스와 반드시 일치해야 합니다.
 const F = {
     SPECIAL: 1,
     TYPE: 2,
@@ -39,7 +32,6 @@ const F = {
 };
 
 class DefaultExtension extends MProvider {
-    // ───────────── 공통 유틸 ─────────────
     _pref(key, def) {
         try {
             const v = new SharedPreferences().get(key);
@@ -57,7 +49,6 @@ class DefaultExtension extends MProvider {
         return String(this._pref("pref_cookie", "")).replace(/[\r\n]+/g, "").trim();
     }
 
-    // Mangayomi Dart 측 String? 타입 오류 방지용 문자열 추출기
     _str(v, def) {
         const fallback = def !== undefined ? def : "";
         if (v === undefined || v === null) return fallback;
@@ -159,7 +150,6 @@ class DefaultExtension extends MProvider {
         return [];
     }
 
-    // 일러스트 목록 -> Mangayomi 목록 (시리즈는 1개로 묶음)
     _toMangas(list, seen) {
         const out = [];
         for (const q of list) {
@@ -206,7 +196,6 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    // /ajax/illust/{id} (데스크톱 API) 응답을 목록 카드 형태로 변환
     _cardFromAjaxIllust(b, id) {
         if (!b) return null;
         const urls = b.urls || {};
@@ -223,7 +212,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // 디스커버리(추천 작품) 로더 - pixiv.net/discovery?mode=r18|all 대응
     async _fetchDiscovery(mode, f, seen, page) {
         const hasCookie = Boolean(this._cookie());
         if (mode === "r18" && !hasCookie) {
@@ -258,7 +246,7 @@ class DefaultExtension extends MProvider {
         }
 
         const typeFilter = f && f.type ? f.type : "";
-        const hasMore = page < 5; // 디스커버리는 호출할 때마다 새 추천이 내려옵니다.
+        const hasMore = page < 5;
         const toList = (v) => Array.isArray(v) ? v : (v && typeof v === "object" ? Object.values(v) : []);
         const isCard = (w) => w && typeof w === "object" && w.id && !w.isAdContainer && !w.is_ad_container;
         const toCard = (w) => ({
@@ -275,7 +263,6 @@ class DefaultExtension extends MProvider {
             return kept.length ? { list: this._toMangas(kept, seen), hasNextPage: hasMore } : null;
         };
 
-        // 1) thumbnails.illust 등 작품 카드가 바로 들어 있는 경우
         let works = [];
         if (body) {
             for (const v of [body.illusts, body.artworks, body.thumbnails && body.thumbnails.illust, body.thumbnails && body.thumbnails.illusts, body.thumbnails && body.thumbnails.artworks]) {
@@ -286,7 +273,6 @@ class DefaultExtension extends MProvider {
         let res = finish(works.map(toCard));
         if (res) return res;
 
-        // 2) recommendedIllusts 등: 카드(객체)이거나 ID 목록
         let rawList = [];
         if (body) {
             for (const key of ["recommendedIllusts", "illustIds", "nextIds", "recommendedIds"]) {
@@ -324,13 +310,11 @@ class DefaultExtension extends MProvider {
                     const detailBody = await this._json(this._url("/touch/ajax/illust/details/many") + "&" + q, this._headers(false), "디스커버리 상세");
                     for (const d of this._pickList(detailBody)) if (d && d.id) byId[String(d.id)] = d;
                 } catch (e) {
-                    // 아래 개별 조회로 폴백
                 }
             }
             res = finish(ids.map((id) => byId[id]).filter((x) => x));
             if (res) return res;
 
-            // 3) 터치 API 가 R-18 상세를 주지 않는 경우: 작품별 데스크톱 API 로 개별 조회
             const single = [];
             for (const id of ids.slice(0, 24)) {
                 try {
@@ -338,7 +322,6 @@ class DefaultExtension extends MProvider {
                     const c = this._cardFromAjaxIllust(b, id);
                     if (c && c.id) single.push(c);
                 } catch (e) {
-                    // 개별 실패는 건너뜀
                 }
             }
             res = finish(single);
@@ -349,7 +332,6 @@ class DefaultExtension extends MProvider {
             throw new Error("디스커버리 결과가 '작품 종류' 필터와 맞지 않습니다. 작품 종류를 '전체'로 바꿔 보세요.");
         }
 
-        // 원인 파악용 진단 정보
         const sample = rawList.length ? JSON.stringify(rawList[0]).slice(0, 160) : "-";
         const thumbN = body && body.thumbnails ? toList(body.thumbnails.illust).length : 0;
         throw new Error(
@@ -358,7 +340,6 @@ class DefaultExtension extends MProvider {
         );
     }
 
-    // 웹 랭킹 JSON(/ranking.php?mode=...&p=...&format=json) 로더 (남성 인기 등 touch API 미지원 모드용)
     async _fetchWebRankingIds(mode, page) {
         const h = this._headers(true);
         const url = this._url("/ranking.php", { mode: mode, p: page, format: "json" });
@@ -373,8 +354,7 @@ class DefaultExtension extends MProvider {
         const contents = Array.isArray(j.contents) ? j.contents : [];
         return contents.map((c) => c && c.illust_id).filter((id) => id !== undefined && id !== null).map(String);
     }
-
-    // 랭킹 공통 로더
+    
     async _fetchRanking(mode, type, page, seen) {
         let ids = [];
         if (mode === "male" || mode === "male_r18") {
@@ -409,7 +389,6 @@ class DefaultExtension extends MProvider {
         return { list: this._toMangas(ordered, seen), hasNextPage: true };
     }
 
-    // ───────────── 인기 (기본: R-18 일간 만화 랭킹, 비로그인 시 일반 일간으로 폴백) ─────────────
     async getPopular(page) {
         const st = this._state();
         if (page === 1) {
@@ -421,7 +400,6 @@ class DefaultExtension extends MProvider {
         return await this._fetchRanking(mode, "manga", page, st.seen);
     }
 
-    // ───────────── 최신 (최소 15개 한계 보완: 검색 최신순으로 추가 확보) ─────────────
     async getLatestUpdates(page) {
         const st = this._state();
         if (page === 1) {
@@ -437,7 +415,6 @@ class DefaultExtension extends MProvider {
                 const body = await this._json(this._url("/touch/ajax/latest", { type: "manga" }), this._headers(false), "최신");
                 for (const item of this._toMangas(this._pickList(body), seen)) list.push(item);
             } catch (e) {
-                // 최신 API 실패 시 검색 최신순으로 진행
             }
         }
 
@@ -458,11 +435,9 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // ───────────── 검색 및 특수 목록(디스커버리/랭킹/팔로우/북마크) ─────────────
     async search(query, page, filters) {
         const q = (query || "").trim();
 
-        // 딥링크 (픽시브 링크, aid:123, user:123, sid:123)
         const deep = await this._deepLink(q);
         if (deep) return { list: [deep], hasNextPage: false };
 
@@ -476,17 +451,14 @@ class DefaultExtension extends MProvider {
             st.userIds = null;
         }
 
-        // 특수 목록 / 랭킹 / 디스커버리 모드 처리
         if (f.special) {
             return await this._handleSpecialMode(f, page, st.seen);
         }
 
-        // 작가 필터만 있고 검색어가 비어 있으면 해당 작가(들)의 작품 목록 반환
         if (!q && f.users) return await this._searchUserWorks(f.users, f, page, st);
 
         const word = [q, f.tags].filter((x) => x).join(" ") || "??";
 
-        // 클라이언트 측 필터 (태그/작가명)
         const preds = [];
         if (f.tags) {
             const words = f.tags.split(" ").filter((x) => x);
@@ -533,11 +505,9 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNext };
     }
 
-    // 디스커버리 / 랭킹 / 팔로우 신작 / 내 북마크 처리
     async _handleSpecialMode(f, page, seen) {
         const sp = f.special;
 
-        // 0) 디스커버리(추천 작품)
         if (sp === "discovery_all") {
             return await this._fetchDiscovery("all", f, seen, page);
         }
@@ -545,18 +515,15 @@ class DefaultExtension extends MProvider {
             return await this._fetchDiscovery("r18", f, seen, page);
         }
 
-        // 1) 각종 랭킹
         if (sp.indexOf("rank_") === 0) {
             const mode = sp.replace("rank_", "");
             return await this._fetchRanking(mode, f.type, page, seen);
         }
 
-        // 로그인 필수 기능 체크
         if (!this._cookie()) {
             throw new Error("이 목록을 보려면 로그인 쿠키(PHPSESSID)가 필요합니다. 확장 설정에서 입력해 주세요.");
         }
 
-        // 2) 팔로우한 작가 신작
         if (sp === "follow_latest") {
             const body = await this._json(this._url("/ajax/follow_latest/illust", {
                 p: page,
@@ -573,7 +540,6 @@ class DefaultExtension extends MProvider {
             return { list: this._toMangas(mapped, seen), hasNextPage: works.length > 0 };
         }
 
-        // 3) 내 북마크 (공개 / 비공개)
         if (sp === "bookmark_public" || sp === "bookmark_private") {
             const rest = sp === "bookmark_private" ? "hide" : "show";
             const limit = 48;
@@ -582,7 +548,6 @@ class DefaultExtension extends MProvider {
             const uid = mUid ? mUid[1] : null;
             if (!uid) throw new Error("쿠키에서 사용자 ID를 찾을 수 없습니다. PHPSESSID 값을 다시 확인해 주세요.");
 
-            // pixiv 북마크 API 는 값이 비어 있어도 tag= 파라미터가 반드시 있어야 합니다.
             const bmUrl = this._url("/ajax/user/" + uid + "/illusts/bookmarks", {
                 offset: offset,
                 limit: limit,
@@ -668,7 +633,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // 닉네임으로 작가 ID 목록 조회
     async _findUserIds(nick) {
         if (/^\d+$/.test(nick)) return [nick];
 
@@ -676,7 +640,6 @@ class DefaultExtension extends MProvider {
             throw new Error("작가 검색에는 로그인이 필요합니다. 확장 설정에서 로그인 쿠키(PHPSESSID)를 입력해 주세요.");
         }
 
-        // 1차: 모바일 터치 JSON API
         try {
             const body = await this._json(this._url("/touch/ajax/search/users", {
                 nick: nick,
@@ -700,10 +663,8 @@ class DefaultExtension extends MProvider {
                 if (combined.length) return combined;
             }
         } catch (e) {
-            // 폴백 진행
         }
 
-        // 2차: 데스크톱 HTML __NEXT_DATA__ 파싱
         const url = this._url("/search/users", { s_mode: "s_usr", nick: nick, i: 1, comment: "", p: 1 });
         const h = this._headers(true);
         h["Accept"] = "text/html,application/xhtml+xml";
@@ -730,7 +691,6 @@ class DefaultExtension extends MProvider {
         return exact.concat(others);
     }
 
-    // 작가 필터 입력 시 해당 작가(들)의 작품 목록 반환
     async _searchUserWorks(nick, f, page, st) {
         if (!st.userIds) {
             st.userIds = await this._findUserIds(nick);
@@ -766,7 +726,6 @@ class DefaultExtension extends MProvider {
         return { list: this._toMangas(filtered, st.seen), hasNextPage: anyHasMore };
     }
 
-    // ───────────── 상세 ─────────────
     _parseLink(url) {
         let m;
         if ((m = url.match(/\/user\/(\d+)\/series\/(\d+)/)) || (m = url.match(/\/users\/(\d+)\/series\/(\d+)/))) {
@@ -861,7 +820,6 @@ class DefaultExtension extends MProvider {
             };
         }
 
-        // 작가
         const info = (await this._userInfo(l.uid)) || {};
         const items = await this._userIllusts(l.uid);
         const authorName = this._str(info.name, "작가 " + l.uid);
@@ -877,7 +835,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ───────────── 페이지(이미지) ─────────────
     async getPageList(url) {
         const m = url.match(/\/artworks\/(\d+)/) || url.match(/(\d+)\s*$/);
         if (!m) throw new Error("작품 ID를 찾을 수 없습니다.");
@@ -905,7 +862,6 @@ class DefaultExtension extends MProvider {
         return pages;
     }
 
-    // ───────────── 필터 (사이트 전체 기능 반영) ─────────────
     _opt(name, value) {
         return { type_name: "SelectOption", name: name, value: value };
     }
@@ -980,7 +936,6 @@ class DefaultExtension extends MProvider {
         ];
     }
 
-    // ───────────── 설정 ─────────────
     getSourcePreferences() {
         return [
             {
