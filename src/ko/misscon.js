@@ -1,6 +1,6 @@
 const mangayomiSources = [{
     "name": "MissKon",
-    "lang": "all",
+    "lang": "ko",
     "baseUrl": "https://misskon.com",
     "apiUrl": "",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://misskon.com",
@@ -8,12 +8,11 @@ const mangayomiSources = [{
     "itemType": 0,
     "isNsfw": true,
     "version": "1.0.0",
-    "dateFormat": "yyyy/MM/dd",
-    "dateFormatLocale": "en_US",
-    "pkgPath": "manga/src/all/misskon.js"
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "pkgPath": "manga/src/ko/misskon.js"
 }];
 
-// Tachiyomi keiyoushi "MissKon" v1.6.6 -> Mangayomi port
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -31,8 +30,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- helpers ----------
-
     absUrl(url) {
         if (!url) return "";
         if (url.startsWith("//")) return "https:" + url;
@@ -45,7 +42,6 @@ class DefaultExtension extends MProvider {
         return new Document(res.body);
     }
 
-    // article.item-list 하나 -> 목록 항목
     parseItem(el) {
         const titleEl = el.selectFirst(".post-box-title");
         const a = el.selectFirst("a");
@@ -68,10 +64,7 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNextPage };
     }
 
-    // ---------- popular / latest / search ----------
-
     async getPopular(page) {
-        // 원본: /top3/ 한 페이지 (다음 페이지 없음)
         const res = await this.parseList(this.baseUrl + "/top3/", ".current + a.page");
         res.hasNextPage = false;
         return res;
@@ -89,7 +82,6 @@ class DefaultExtension extends MProvider {
         } catch (e) { }
 
         if (categoryPath) {
-            // 카테고리(태그/TOP) 선택 시 검색어는 무시됨 (원본과 동일)
             let url = this.baseUrl + categoryPath.replace(/\/$/, "");
             if (page > 1 && !/\/top\d+$/.test(url)) url += "/page/" + page;
             const res = await this.parseList(url + "/", "div.content > div.pagination > span.current + a");
@@ -100,8 +92,6 @@ class DefaultExtension extends MProvider {
         const url = this.baseUrl + "/page/" + page + "/?s=" + encodeURIComponent(query || "");
         return await this.parseList(url, "div.content > div.pagination > span.current + a");
     }
-
-    // ---------- detail ----------
 
     async getDetail(url) {
         const link = this.absUrl(url);
@@ -120,7 +110,6 @@ class DefaultExtension extends MProvider {
         const img = doc.selectFirst(".entry img");
         const imageUrl = img ? this.absUrl(img.attr("data-src") || img.attr("src")) : "";
 
-        // 날짜: URL의 yyyy/MM/dd, 없으면 yyyy/MM + /01
         let dateStr = "";
         let m = link.match(/\/(\d{4}\/\d{2}\/\d{2})\//);
         if (m) dateStr = m[1];
@@ -134,7 +123,6 @@ class DefaultExtension extends MProvider {
             dateUpload = String(new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10))).valueOf());
         }
 
-        // 원본: 갤러리가 여러 페이지로 나뉘면 "Page N" 챕터를 각각 생성
         let total = 1;
         const nums = doc.select("div.page-link:first-of-type a.post-page-numbers");
         if (nums.length > 0) {
@@ -163,8 +151,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- pages ----------
-
     async getPageList(url) {
         const doc = await this.getHtml(this.absUrl(url));
         const pages = [];
@@ -175,8 +161,6 @@ class DefaultExtension extends MProvider {
         }
         return pages;
     }
-
-    // ---------- filters ----------
 
     getFilterList() {
         const cats = [
