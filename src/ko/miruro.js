@@ -10,7 +10,7 @@ const mangayomiSources = [
     dateFormatLocale: "",
     isNsfw: false,
     hasCloudflare: false,
-    sourceCodeUrl: "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/miruro.js",
+    sourceCodeUrl: "https://raw.githubusercontent.com/sosoies/2/main/src/ko/miruro.js",
     apiUrl: "",
     version: "6.10.0",
     isManga: false,
@@ -19,7 +19,7 @@ const mangayomiSources = [
     appMinVerReq: "0.5.0",
     additionalParams: "",
     sourceCodeLanguage: 1,
-    notes: "애니시아 한국어 자막 + Gemini 번역",
+    notes: "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
     pkgPath: "anime/src/ko/miruro.js",
   },
 ];
