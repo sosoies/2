@@ -1,12 +1,12 @@
 const mangayomiSources = [{
     "name": "4KHD",
-    "lang": "all",
+    "lang": "ko",
     "baseUrl": "https://www.4khd.com",
     "apiUrl": "",
     "iconUrl": "https://www.google.com/s2/favicons?domain=4khd.com&sz=128",
     "typeSource": "single",
     "itemType": 0,
-    "version": "0.0.2",
+    "version": "1.0.0",
     "pkgPath": "manga/src/all/fourkhd.js",
     "isNsfw": true
 }];
@@ -22,8 +22,6 @@ class DefaultExtension extends MProvider {
         this._cacheOrder = [];
         this._maxCache = 30;
     }
-
-    // ───────────────────────── 공통 ─────────────────────────
 
     getHeaders(url) {
         return {
@@ -169,8 +167,6 @@ class DefaultExtension extends MProvider {
         return u.split("?")[0].split("#")[0];
     }
 
-    // ───────────────────── 글 → 목록 항목 ─────────────────────
-
     _postUrl(post) {
         let path = String(post.link || "").replace(/^https?:\/\/[^\/]+/i, "").split("?")[0].split("#")[0];
         if (!path) path = "/";
@@ -258,7 +254,6 @@ class DefaultExtension extends MProvider {
     }
 
     async _list(params, page) {
-        // 목록에서는 _embed 없이 필요한 필드만 요청해 초기 응답 크기와 파싱 시간을 줄인다.
         const base = {
             page: String(page),
             per_page: String(this.perPage),
@@ -284,8 +279,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ───────────────────── MProvider 구현 ─────────────────────
-
     async getPopular(page) {
         return await this._list({ orderby: "modified", order: "desc" }, page);
     }
@@ -301,7 +294,6 @@ class DefaultExtension extends MProvider {
                 const post = await this._fetchPost(query, false);
                 return { list: [this._toItem(post, true)], hasNextPage: false };
             } catch (e) {
-                // 직접 URL 조회 실패 시 일반 검색어로 폴백
             }
         }
         const params = { orderby: "date", order: "desc" };
