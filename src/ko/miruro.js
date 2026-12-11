@@ -3497,7 +3497,7 @@ getSourcePreferences() {
         key: "miruro_gemini_api_key",
         editTextPreference: {
           title: "Gemini API Key",
-          summary: "Google AI Studio에서 발급한 키를 입력하면 자막을 한국어로 번역합니다.",
+          summary: "Google AI Studio에서 발급한 키를 입력하세요.",
           value: "",
           dialogTitle: "Gemini API Key",
           dialogMessage: "API Key를 입력하고 저장하세요.",
