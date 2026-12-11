@@ -424,30 +424,30 @@ class DefaultExtension extends MProvider {
         }, {
             key: TC_PFX + "_drop_captions",
             checkBoxPreference: {
-                title: "자막 번역 시 효과음·노래 줄 제거",
+                title: "번역 시 효과음·노래 줄 제거",
                 summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
                 value: true
             }
         }, {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
-                title: "번역 서버 저장",
+                title: "자막 서버 저장",
                 summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
                 value: true
             }
         }, {
             key: TC_PFX + "_server_url",
             editTextPreference: {
-                title: "번역 서버 주소",
-                summary: "번역 저장에 사용할 서버 주소입니다.",
+                title: "자막 서버 주소",
+                summary: "자막 저장에 사용할 서버 주소입니다.",
                 value: SUB_SERVER_DEFAULT,
-                dialogTitle: "번역 서버 주소",
+                dialogTitle: "자막 서버 주소",
                 dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요."
             }
         }, {
             key: TC_PFX + "_server_token",
             editTextPreference: {
-                title: "번역 서버 토큰 (선택)",
+                title: "자막 서버 토큰 (선택)",
                 summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
                 value: "",
                 dialogTitle: "번역 서버 토큰",
