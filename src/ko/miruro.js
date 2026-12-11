@@ -3504,8 +3504,8 @@ getSourcePreferences() {
       {
         key: TC_PFX + "_jimaku",
         listPreference: {
-          title: "Jimaku 일본어 자막 번역",
-          summary: "Jimaku에 일본어 자막을 찾아 영어 자막 대신 Gemini로 번역합니다. 영어 자막을 다시 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
+          title: "Jimaku 일본어 자막",
+          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
           valueIndex: 0,
           entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
@@ -3519,13 +3519,13 @@ getSourcePreferences() {
       "miruro_audio",
       "miruro_anissia_mode",
       TC_PFX + "_extra_blogs",
+      TC_PFX + "_ass_native",
       TC_PFX + "_jimaku",
       "miruro_gemini_mode",
       "miruro_gemini_api_key",
-      TC_PFX + "_gemini_prefetch",
       TC_PFX + "_drop_captions",
+      TC_PFX + "_gemini_prefetch",
       TC_PFX + "_ass_signs",
-      TC_PFX + "_ass_native",
       TC_PFX + "_sub_server",
       TC_PFX + "_sub_server_save",
       TC_PFX + "_sub_server_token"
