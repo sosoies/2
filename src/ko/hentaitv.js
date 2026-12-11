@@ -414,6 +414,7 @@ class DefaultExtension extends MProvider {
                 summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
                 value: true
             }
+        }, {
             key: TC_PFX + "_drop_captions",
             checkBoxPreference: {
                 title: "번역 시 효과음·노래 줄 제거",
