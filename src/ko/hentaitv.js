@@ -414,18 +414,17 @@ class DefaultExtension extends MProvider {
                 summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
                 value: true
             }
+            key: TC_PFX + "_drop_captions",
+            checkBoxPreference: {
+                title: "번역 시 효과음·노래 줄 제거",
+                summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
+                value: true
+            }
         }, {
             key: GEMINI_PREFETCH_KEY,
             checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
                 summary: "다음 화의 영어 자막을 미리 번역해 저장합니다. Gemini 요청량(429 한도)을 더 쓰며, Gemini 번역과 번역 저장이 켜져 있어야 동작합니다.",
-                value: true
-            }
-        }, {
-            key: TC_PFX + "_drop_captions",
-            checkBoxPreference: {
-                title: "번역 시 효과음·노래 줄 제거",
-                summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
                 value: true
             }
         }, {
