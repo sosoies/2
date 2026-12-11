@@ -8,9 +8,9 @@ const mangayomiSources = [{
     "itemType": 0,
     "isNsfw": true,
     "version": "1.0.0",
-    "dateFormat": "yyyy/MM/dd",
-    "dateFormatLocale": "en_US",
-    "pkgPath": "manga/src/all/everiaclub.js"
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "pkgPath": "manga/src/ko/everiaclub.js"
 }];
 
 class DefaultExtension extends MProvider {
