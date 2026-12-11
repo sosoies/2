@@ -193,7 +193,7 @@ class DefaultExtension extends MProvider {
         const errs = [];
         try {
             const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
-            if (j && j.communityId) return { id: j.communityId, code: code };
+            if (j && j.communityId) return { id: j.communityId, code: code, raw: j };
             errs.push("communityId 없음");
         } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
         // 대체: 웹 페이지에 들어 있는 communityId 찾기
@@ -201,14 +201,65 @@ class DefaultExtension extends MProvider {
             const client = new Client();
             const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
             const m = String(res.body || "").match(/"communityId"\s*:\s*(\d+)/);
-            if (m) return { id: m[1], code: code };
+            if (m) return { id: m[1], code: code, html: String(res.body || "") };
             errs.push("페이지에서 communityId를 못 찾음(HTTP " + res.statusCode + ")");
         } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
         throw new Error("아티스트(" + code + ") 조회 실패: " + errs.join(" | "));
     }
 
-    _card(code, name) {
-        return { name: name || code, link: this._linkFor(code), imageUrl: "" };
+    _normUrl(u) {
+        if (!u || typeof u !== "string") return "";
+        const s = u.trim().replace(/\\\//g, "/");
+        if (!s) return "";
+        if (s.indexOf("//") === 0) return "https:" + s;
+        if (/^https?:\/\//i.test(s)) return s;
+        return "";
+    }
+
+    async _communityImage(code) {
+        // 1) 커뮤니티 조회 API 응답에서 이미지 필드 탐색
+        try {
+            const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
+            const raw = JSON.stringify(j || {});
+            const m = raw.match(/"(?:profileImageUrl|avatarUrl|coverImageUrl|bannerImageUrl|thumb(?:nail)?Url|imageUrl)"\s*:\s*"([^"]+)"/i);
+            const u = this._normUrl(m && m[1]);
+            if (u) return u;
+        } catch (e) { /* 다음 방법으로 대체 */ }
+
+        // 2) 위버스 아티스트 웹 페이지에서 og:image 또는 이미지 URL 탐색
+        try {
+            const client = new Client();
+            const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
+            const html = String(res.body || "");
+            const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+                || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+            const u = this._normUrl(og && og[1]);
+            if (u) return u;
+        } catch (e) { /* 실패 시 빈 문자열 */ }
+
+        return "";
+    }
+
+    _card(code, name, imageUrl) {
+        return { name: name || code, link: this._linkFor(code), imageUrl: imageUrl || "" };
+    }
+
+    async _resolveCard(artist) {
+        const code = typeof artist === "string" ? artist : artist.code;
+        const name = typeof artist === "string" ? "" : (artist.name || "");
+        let img = typeof artist === "string" ? "" : (artist.imageUrl || "");
+        if (!img) {
+            img = await this._communityImage(code);
+            if (img && typeof artist === "object") {
+                const list = this._storedList();
+                const idx = list.findIndex(x => x.code === code);
+                if (idx >= 0) {
+                    list[idx].imageUrl = img;
+                    this._write("weverse_artists", JSON.stringify(list));
+                }
+            }
+        }
+        return this._card(code, name, img);
     }
 
     _codeFromLink(link) {
@@ -238,8 +289,12 @@ class DefaultExtension extends MProvider {
     _storedList() {
         let list = null;
         try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
-        if (!Array.isArray(list)) list = [{ code: "hebi", name: "" }]; // 처음 실행: hebi 기본 등록
-        return list;
+        if (!Array.isArray(list)) list = [{ code: "hebi", name: "", imageUrl: "" }]; // 처음 실행: hebi 기본 등록
+        return list.map(a => ({
+            code: a.code,
+            name: a.name || "",
+            imageUrl: a.imageUrl || ""
+        }));
     }
     _parseAdd(text) {
         const out = [];
@@ -250,7 +305,7 @@ class DefaultExtension extends MProvider {
             if (!left) return;
             const m = left.match(/weverse\.io\/([^\/?#\s]+)/i);
             const code = (m ? m[1] : left).trim().toLowerCase();
-            if (/^[a-z0-9._-]+$/.test(code)) out.push({ code: code, name: name });
+            if (/^[a-z0-9._-]+$/.test(code)) out.push({ code: code, name: name, imageUrl: "" });
         });
         return out;
     }
@@ -283,7 +338,11 @@ class DefaultExtension extends MProvider {
         if (added.length) {
             added.forEach(a => {
                 const i = list.findIndex(x => x.code === a.code);
-                if (i >= 0) { a.name = a.name || list[i].name; list.splice(i, 1); }
+                if (i >= 0) {
+                    a.name = a.name || list[i].name;
+                    a.imageUrl = a.imageUrl || list[i].imageUrl || "";
+                    list.splice(i, 1);
+                }
                 list.push(a);
             });
             this._write("weverse_add_n", String(this._num("weverse_add_n") + 1));
@@ -295,7 +354,17 @@ class DefaultExtension extends MProvider {
 
     async getPopular(page) {
         if (page > 1) return { list: [], hasNextPage: false };
-        return { list: this._sync().map(a => this._card(a.code, a.name)), hasNextPage: false };
+        const syncList = this._sync();
+        const stored = this._storedList();
+        const merged = syncList.map(a => {
+            const found = stored.find(s => s.code === a.code);
+            return Object.assign({}, a, { imageUrl: (found && found.imageUrl) || a.imageUrl || "" });
+        });
+        const cards = [];
+        for (const a of merged) {
+            cards.push(await this._resolveCard(a));
+        }
+        return { list: cards, hasNextPage: false };
     }
 
     async getLatestUpdates(page) { return this.getPopular(page); }
@@ -304,14 +373,15 @@ class DefaultExtension extends MProvider {
         if (page > 1) return { list: [], hasNextPage: false };
         const q = String(query || "").trim().toLowerCase();
         if (!q) return this.getPopular(1);
-        // 아티스트 주소 코드(예: bts)를 입력하거나 위버스 주소를 붙여넣기
-        return { list: [this._card(this._codeFromLink(q))], hasNextPage: false };
+        const code = this._codeFromLink(q);
+        return { list: [await this._resolveCard({ code: code, name: "", imageUrl: "" })], hasNextPage: false };
     }
 
     async getDetail(url) {
         const code = this._codeFromLink(url);
         const tab = "live";
         const com = await this._community(code);
+        const imageUrl = await this._communityImage(code);
         const chapters = [];
         const seen = {};
         let skipped = 0, pages = 0, total = 0;
@@ -359,7 +429,7 @@ class DefaultExtension extends MProvider {
         return {
             name: code,
             link: this._linkFor(code),
-            imageUrl: "",
+            imageUrl: imageUrl,
             description: "Weverse " + code + " 라이브" + " (공개 영상만 재생됩니다) · 게시글 " + total + "개 중 영상 " + chapters.length + "개, 영상 아님 " + skipped + "개 제외 (" + pages + "페이지)",
             author: code,
             genre: ["Weverse"],
@@ -473,7 +543,7 @@ class DefaultExtension extends MProvider {
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분합니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: hebi"
+                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts"
             } },
             { key: "sign_key", editTextPreference: {
                 title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
@@ -494,7 +564,7 @@ class DefaultExtension extends MProvider {
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분하고, | 뒤에 표시 이름을 적을 수 있습니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: hebi"
+                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts | 방탄소년단 , seventeen"
             } }
         ];
         if (list.length) {
