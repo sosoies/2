@@ -3410,147 +3410,6 @@ class DefaultExtension extends MProvider {
   }
 
 getSourcePreferences() {
-    var byKey = {};
-    var addList = function (list) {
-      var arr = list || [];
-      for (var i = 0; i < arr.length; i++) {
-        var item = arr[i];
-        if (item && item.key) byKey[item.key] = item;
-      }
-    };
-
-    addList(this.baseSourcePreferences());
-    addList([
-      {
-        key: TC_PFX + "_drop_captions",
-        listPreference: {
-          title: "번역 시 효과음·노래 줄 제거",
-          summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
-          valueIndex: 0,
-          entries: ["제거", "그대로 번역"],
-          entryValues: ["on", "off"],
-        },
-      },
-      {
-        key: TC_PFX + "_sub_server",
-        editTextPreference: {
-          title: "자막 서버 주소",
-          summary: "자막 저장을 사용할 서버 주소입니다.",
-          value: "",
-          dialogTitle: "자막 서버 주소",
-          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다.",
-        },
-      },
-      {
-        key: TC_PFX + "_ass_signs",
-        listPreference: {
-          title: "ASS 자막의 간판·노래 줄",
-          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
-          valueIndex: 0,
-          entries: ["제외", "포함"],
-          entryValues: ["drop", "keep"]
-        }
-      },
-      {
-        key: TC_PFX + "_ass_native",
-        listPreference: {
-          title: "ASS 원본 트랙 추가",
-          summary: "ASS로 받은 자막을 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_sub_server_save",
-        listPreference: {
-          title: "자막을 서버에 저장",
-          summary: "번역한 사작을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_sub_server_token",
-        editTextPreference: {
-          title: "자막 서버 토큰 (선택)",
-          summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
-          value: "",
-          dialogTitle: "자막 서버 토큰",
-          dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요.",
-        },
-      },
-      {
-        key: TC_PFX + "_extra_blogs",
-        listPreference: {
-          title: "Kairan / Csora 블로그 검색",
-          summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
-        },
-      },
-      {
-        key: TC_PFX + "_gemini_prefetch",
-        listPreference: {
-          title: "다음 화 자막 미리 번역",
-          summary: "다음 화의 자막을 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
-        },
-      },
-      {
-        key: TC_PFX + "_jimaku",
-        listPreference: {
-          title: "Jimaku 일본어 자막",
-          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
-        },
-      },
-    ]);
-
-    var desiredOrder = [
-      "miruro_lang",
-      "miruro_servers",
-      "miruro_audio",
-      "miruro_anissia_mode",
-      TC_PFX + "_extra_blogs",
-      TC_PFX + "_ass_native",
-      TC_PFX + "_ass_signs",
-      TC_PFX + "_jimaku",
-      "miruro_gemini_api_key",
-      "miruro_gemini_mode",
-      TC_PFX + "_drop_captions",
-      TC_PFX + "_gemini_prefetch",
-      TC_PFX + "_sub_server",
-      TC_PFX + "_sub_server_token",
-      TC_PFX + "_sub_server_save"
-    ];
-
-    var ordered = [];
-    for (var k = 0; k < desiredOrder.length; k++) {
-      var key = desiredOrder[k];
-      if (byKey[key]) {
-        ordered.push(byKey[key]);
-        delete byKey[key];
-      }
-    }
-    var restKeys = Object.keys(byKey);
-    for (var r = 0; r < restKeys.length; r++) {
-      ordered.push(byKey[restKeys[r]]);
-    }
-    return ordered;
-  }
-
-  dropCaptionsEnabled() {
-    try { return String(this.getPreference(TC_PFX + "_drop_captions") || "") !== "off"; } catch (e) { return true; }
-  }
-
-  baseSourcePreferences() {
     return [
       {
         key: "miruro_lang",
@@ -3558,7 +3417,7 @@ getSourcePreferences() {
           title: "제목 표기 언어",
           summary: "작품 제목을 표시할 기본 언어를 선택합니다.",
           valueIndex: 0,
-          entries:     ["영어 (English)", "로마자 (Romaji)", "원어 (Native)"],
+          entries: ["영어 (English)", "로마자 (Romaji)", "원어 (Native)"],
           entryValues: ["english", "romaji", "native"],
         },
       },
@@ -3567,8 +3426,8 @@ getSourcePreferences() {
         multiSelectListPreference: {
           title: "스트리밍 서버 선택",
           summary: "MegaPlay: HLS 방식, 주로 1080p 제공. AnimeGG: MP4 방식, 360p~1080p 다양한 화질 제공.",
-          values:      ["megaplay"],
-          entries:     ["MegaPlay (HLS)", "AnimeGG (MP4, 추가 화질)"],
+          values: ["megaplay"],
+          entries: ["MegaPlay (HLS)", "AnimeGG (MP4, 추가 화질)"],
           entryValues: ["megaplay", "animegg"],
         },
       },
@@ -3577,8 +3436,8 @@ getSourcePreferences() {
         multiSelectListPreference: {
           title: "오디오 타입",
           summary: "자막(Sub) 또는 더빙(Dub) 버전을 선택합니다.",
-          values:      ["sub"],
-          entries:     ["자막 (Sub)", "더빙 (Dub)"],
+          values: ["sub"],
+          entries: ["자막 (Sub)", "더빙 (Dub)"],
           entryValues: ["sub", "dub"],
         },
       },
@@ -3593,10 +3452,40 @@ getSourcePreferences() {
         },
       },
       {
-        key: "miruro_gemini_mode",
+        key: TC_PFX + "_extra_blogs",
         listPreference: {
-          title: "Gemini 한국어 번역",
-          summary: "Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
+          title: "Kairan / Csora 블로그 검색",
+          summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다.",
+          valueIndex: 0,
+          entries: ["사용", "사용 안 함"],
+          entryValues: ["on", "off"],
+        },
+      },
+      {
+        key: TC_PFX + "_ass_native",
+        listPreference: {
+          title: "ASS 원본 트랙 추가",
+          summary: "ASS로 받은 자막을 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
+          valueIndex: 0,
+          entries: ["사용", "사용 안 함"],
+          entryValues: ["on", "off"],
+        },
+      },
+      {
+        key: TC_PFX + "_ass_signs",
+        listPreference: {
+          title: "ASS 자막의 간판·노래 줄",
+          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
+          valueIndex: 0,
+          entries: ["제외", "포함"],
+          entryValues: ["drop", "keep"],
+        },
+      },
+      {
+        key: TC_PFX + "_jimaku",
+        listPreference: {
+          title: "Jimaku 일본어 자막",
+          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
           valueIndex: 0,
           entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
@@ -3610,6 +3499,66 @@ getSourcePreferences() {
           value: "",
           dialogTitle: "Gemini API Key",
           dialogMessage: "API Key를 입력하고 저장하세요.",
+        },
+      },
+      {
+        key: "miruro_gemini_mode",
+        listPreference: {
+          title: "Gemini 한국어 번역",
+          summary: "Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
+          valueIndex: 0,
+          entries: ["사용", "사용 안 함"],
+          entryValues: ["on", "off"],
+        },
+      },
+      {
+        key: TC_PFX + "_drop_captions",
+        listPreference: {
+          title: "번역 시 효과음·노래 줄 제거",
+          summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
+          valueIndex: 0,
+          entries: ["제거", "그대로 번역"],
+          entryValues: ["on", "off"],
+        },
+      },
+      {
+        key: TC_PFX + "_gemini_prefetch",
+        listPreference: {
+          title: "다음 화 자막 미리 번역",
+          summary: "다음 화의 자막을 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+          valueIndex: 0,
+          entries: ["사용", "사용 안 함"],
+          entryValues: ["on", "off"],
+        },
+      },
+      {
+        key: TC_PFX + "_sub_server",
+        editTextPreference: {
+          title: "자막 서버 주소",
+          summary: "자막 저장을 사용할 서버 주소입니다.",
+          value: "",
+          dialogTitle: "자막 서버 주소",
+          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다.",
+        },
+      },
+      {
+        key: TC_PFX + "_sub_server_token",
+        editTextPreference: {
+          title: "자막 서버 토큰 (선택)",
+          summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
+          value: "",
+          dialogTitle: "자막 서버 토큰",
+          dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요.",
+        },
+      },
+      {
+        key: TC_PFX + "_sub_server_save",
+        listPreference: {
+          title: "자막을 서버에 저장",
+          summary: "번역한 사작을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
+          valueIndex: 0,
+          entries: ["사용", "사용 안 함"],
+          entryValues: ["on", "off"],
         },
       },
     ];
