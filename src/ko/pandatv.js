@@ -11,7 +11,7 @@ const mangayomiSources = [
         "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/pandatv.js",
+        "pkgPath": "anime/src/ko/pandatv.js",
     },
 ];
 
@@ -1315,7 +1315,7 @@ class DefaultExtension extends MProvider {
             {
                 key: "pandatv_manual_cookie",
                 editTextPreference: {
-                    title: "Pandatv 로그인 쿠키",
+                    title: "로그인 쿠키",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
                     value: "",
                     dialogTitle: "sessKey",
