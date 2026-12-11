@@ -3457,7 +3457,7 @@ getSourcePreferences() {
         key: "miruro_anissia_mode",
         checkBoxPreference: {
           title: "애니시아 자막",
-          summary: "애니시아에서 자막을 찾습니다. 못 찾았으면 애니시아 진단이라고 표시하고 자막에 아유를 표시합니다",
+          summary: "애니시아에서 자막을 찾습니다. 못 찾았으면 애니시아 진단이라고 표시하고 자막에 아유를 표시합니다.",
           value: true,
     },
   },
