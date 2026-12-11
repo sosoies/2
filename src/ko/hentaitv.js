@@ -450,7 +450,7 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "자막 서버 저장",
-                summary: "번역한 자막을 서버에 저장하, 영상을 열 때 서버에서 가져 옵니다. 끄면 서버에서 가져오고 저장하지 않습니다.",
+                summary: "번역한 자막을 서버에 저장하고, 서버에서 가져 옵니다.",
                 value: true
             }
         }];
