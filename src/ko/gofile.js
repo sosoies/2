@@ -1041,8 +1041,8 @@ async bunkrVideo(page) {
         var prefs = [{
             key: this.addKey(),
             editTextPreference: {
-                title: "➕ 링크 저장: 링크를 붙여넣고 | 뒤에 이름 입력",
-                summary: "Gofile 또는 Bunkr 링크를 입력하고, 원할 경우 | 뒤에 이름을 적으세요(예: 링크 | 이름).",
+                title: "➕ 링크 저장",
+                summary: "Gofile 또는 Bunkr 링크를 입력하세요.",
                 value: "",
                 dialogTitle: "링크 저장",
                 dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 세로 막대(|)와 항목 이름(선택)을 입력하세요. 예: https://gofile.io/d/XXXX | 내 비디오",
@@ -1071,8 +1071,8 @@ async bunkrVideo(page) {
             prefs.push({
                 key: this.removeKey(links),
                 multiSelectListPreference: {
-                    title: "링크 제거: 선택 후 확인",
-                    summary: "제거할 링크를 선택하고 확인을 누르세요. 선택 없이 확인해도 삭제되지 않습니다.",
+                    title: "➖ 링크 제거,
+                    summary: "제거할 링크를 선택하고 확인을 누르세요.",
                     entries: view.map(function (l) { return l.name || niceOf(l.code); }),
                     entryValues: view.map(function (l) { return l.code; }),
                     values: [],
