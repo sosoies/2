@@ -405,13 +405,13 @@ class DefaultExtension extends MProvider {
                 summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
                 value: "",
                 dialogTitle: "Gemini Key",
-                dialogMessage: "API Key를 입력하고 저장하세요."
+                dialogMessage: "API Key를 입력하세요."
             }
         }, {
             key: GEMINI_MODE_KEY,
             checkBoxPreference: {
                 title: "Gemini 한국어 번역",
-                summary: "영어 자막을 Gemini로 한국어로 번역합니다.",
+                summary: "자막을 한국어로 번역합니다.",
                 value: true
             }
         }, {
@@ -450,7 +450,7 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "자막 서버 저장",
-                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
+                summary: "번역한 자막을 서버에 저장하, 같은 영상을 열 때 서버에서 가져 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
                 value: true
             }
         }];
