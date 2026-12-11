@@ -1,7 +1,7 @@
 const mangayomiSources = [
   {
     name: "Miruro (KR)",
-    id: 617345893, // 기존 소스와의 충돌 방지를 위해 ID 변경
+    id: 617345893,
     baseUrl: "https://www.miruro.to",
     lang: "ko",
     typeSource: "single",
@@ -12,14 +12,14 @@ const mangayomiSources = [
     hasCloudflare: false,
     sourceCodeUrl: "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/miruro.js",
     apiUrl: "",
-    version: "6.10.0-ko",
+    version: "6.10.0",
     isManga: false,
     itemType: 1,
     isFullData: false,
     appMinVerReq: "0.5.0",
     additionalParams: "",
     sourceCodeLanguage: 1,
-    notes: "한국어 UI 번역 및 정리 버전 + 애니시아 한국어 자막 + Gemini 번역",
+    notes: "애니시아 한국어 자막 + Gemini 번역",
     pkgPath: "anime/src/ko/miruro.js",
   },
 ];
@@ -3427,14 +3427,14 @@ getSourcePreferences() {
           title: "자막 번역 시 효과음·노래 줄 제거",
           summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
           valueIndex: 0,
-          entries: ["제거 (기본)", "그대로 번역"],
+          entries: ["제거", "그대로 번역"],
           entryValues: ["on", "off"],
         },
       },
       {
         key: TC_PFX + "_sub_server",
         editTextPreference: {
-          title: "자막 서버 주소 (선택)",
+          title: "자막 서버 주소",
           summary: "같은 자막의 번역이 서버에 있으면 먼저 받아 옵니다. 번역한 자막을 서버에 올릴지는 아래 \'번역을 서버에 저장\'에서 정합니다. 비워 두면 서버를 사용하지 않습니다.",
           value: "",
           dialogTitle: "자막 서버 주소",
@@ -3447,7 +3447,7 @@ getSourcePreferences() {
           title: "ASS 자막의 간판·노래 줄",
           summary: "ASS 자막을 글자 자막으로 바꿀 때 간판(Sign), 오프닝/엔딩 가사, 크레딧처럼 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
           valueIndex: 0,
-          entries: ["제외 (기본)", "포함"],
+          entries: ["제외", "포함"],
           entryValues: ["drop", "keep"]
         }
       },
@@ -3457,7 +3457,7 @@ getSourcePreferences() {
           title: "ASS 원본 트랙 추가",
           summary: "켜면 ASS로 받은 한국어 자막을 스타일·위치 그대로 플레이어에 넘기는 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요. 글꼴은 기기 기본 글꼴로 나옵니다.",
           valueIndex: 0,
-          entries: ["사용 (기본)", "사용안함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"]
         }
       },
@@ -3467,7 +3467,7 @@ getSourcePreferences() {
           title: "번역을 서버에 저장",
           summary: "켜면 Gemini로 번역한 자막을 자막 서버에 올려 두어, 다음에 같은 자막을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다. 서버 주소가 비어 있으면 아무 영향이 없습니다.",
           valueIndex: 0,
-          entries: ["저장 (기본)", "저장 안 함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"]
         }
       },
@@ -3487,7 +3487,7 @@ getSourcePreferences() {
           title: "Kairan / Csora 블로그도 검색",
           summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다. 애니시아에 제작자가 등록되지 않은 작품도 찾을 수 있고, \'애니시아 제작자 검색 안 함\'일 때도 이 블로그는 확인합니다.",
           valueIndex: 0,
-          entries: ["검색 (기본)", "검색 안 함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
         },
       },
@@ -3495,9 +3495,9 @@ getSourcePreferences() {
         key: TC_PFX + "_gemini_prefetch",
         listPreference: {
           title: "다음 화 자막 미리 번역",
-          summary: "한국어 자막이 없는 작품에서, 재생을 시작한 뒤 다음 화의 영어 자막을 뒤에서 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+          summary: "다음 화의 자막을 뒤에서 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
           valueIndex: 0,
-          entries: ["사용 (기본)", "사용 안 함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
         },
       },
@@ -3505,9 +3505,9 @@ getSourcePreferences() {
         key: TC_PFX + "_jimaku",
         listPreference: {
           title: "Jimaku 일본어 자막 번역",
-          summary: "한국어 자막이 없을 때, Jimaku(jimaku.cc)에 일본어 자막이 있으면 영어 자막 대신 그것을 Gemini로 번역합니다. 영어 자막을 다시 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
+          summary: "Jimaku(jimaku.cc)에 일본어 자막이 있으면 영어 자막 대신 그것을 Gemini로 번역합니다. 영어 자막을 다시 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
           valueIndex: 0,
-          entries: ["사용 (기본)", "사용 안 함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
         },
       },
@@ -3586,9 +3586,9 @@ getSourcePreferences() {
         key: "miruro_anissia_mode",
         listPreference: {
           title: "애니시아 한국어 자막",
-          summary: "재생 시 애니시아(제작자 블로그)에서 한국어 자막을 자동으로 찾습니다. 찾으면 Gemini 번역은 실행하지 않습니다. '애니시아 제작자 검색 안 함'을 고르면 제작자 블로그는 건너뛰고, 아래 Kairan/Csora 설정이 켜져 있으면 그 블로그만 확인합니다. '진단' 모드는 자막을 못 찾았을 때 그 이유를 자막 목록 맨 끝에 표시합니다.",
+          summary: "재생 시 애니시아에서 한국어 자막을 찾습니다. 찾으면 Gemini 번역은 실행하지 않습니다. '애니시아 제작자 검색 안 함'을 고르면 제작자 블로그는 건너뛰고, 아래 Kairan/Csora 설정이 켜져 있으면 그 블로그만 확인합니다. '진단' 모드는 자막을 못 찾았을 때 그 이유를 자막 목록 맨 끝에 표시합니다.",
           valueIndex: 0,
-          entries: ["사용 (기본)", "사용 + 실패 시 진단 자막 표시", "애니시아 제작자 검색 안 함"],
+          entries: ["사용", "사용 + 실패 시 진단 자막 표시", "사용 안 함"],
           entryValues: ["on", "debug", "off"],
         },
       },
@@ -3596,9 +3596,9 @@ getSourcePreferences() {
         key: "miruro_gemini_mode",
         listPreference: {
           title: "Gemini 한국어 번역",
-          summary: "외국어 자막만 있을 때 Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
+          summary: "Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
           valueIndex: 0,
-          entries: ["사용 (기본)", "사용 안 함"],
+          entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"],
         },
       },
@@ -3608,7 +3608,7 @@ getSourcePreferences() {
           title: "Gemini API 키 (한국어 자막 번역)",
           summary: "Google AI Studio에서 발급한 키를 입력하면 영어 자막을 한국어로 번역한 트랙이 추가됩니다. 비워두면 번역하지 않습니다.",
           value: "",
-          dialogTitle: "Gemini API 키 입력",
+          dialogTitle: "Gemini API Key",
           dialogMessage: "API 키를 입력하고 저장하세요.",
         },
       },
