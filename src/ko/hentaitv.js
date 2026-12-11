@@ -409,16 +409,16 @@ class DefaultExtension extends MProvider {
             key: GEMINI_PREF_KEY,
             editTextPreference: {
                 title: "Gemini API 키",
-                summary: "Google AI Studio에서 발급한 Gemini API 키를 입력하세요.",
+                summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
                 value: "",
-                dialogTitle: "Gemini API 키 입력",
+                dialogTitle: "Gemini Key",
                 dialogMessage: "API 키를 입력하고 저장하세요."
             }
         }, {
             key: GEMINI_PREFETCH_KEY,
             checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
-                summary: "영상을 열고 나면 뒤에서 다음 화의 영어 자막을 미리 번역해 저장합니다. Gemini 요청량(429 한도)을 더 쓰며, 다음 화를 안 보면 낭비됩니다. Gemini 번역과 번역 저장이 켜져 있어야 동작합니다.",
+                summary: "다음 화의 영어 자막을 미리 번역해 저장합니다. Gemini 요청량(429 한도)을 더 쓰며, Gemini 번역과 번역 저장이 켜져 있어야 동작합니다.",
                 value: true
             }
         }, {
@@ -432,14 +432,14 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "번역 서버 저장",
-                summary: "번역한 자막을 서버에 올리고, 같은 자막을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
+                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
                 value: true
             }
         }, {
             key: TC_PFX + "_server_url",
             editTextPreference: {
                 title: "번역 서버 주소",
-                summary: "번역 저장에 사용할 서버 주소입니다. 서버를 끄려면 위 토글을 끄세요.",
+                summary: "번역 저장에 사용할 서버 주소입니다.",
                 value: SUB_SERVER_DEFAULT,
                 dialogTitle: "번역 서버 주소",
                 dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요."
