@@ -3473,7 +3473,7 @@ getSourcePreferences() {
         key: TC_PFX + "_ass_native",
         checkBoxPreference: {
           title: "ASS 원본 트랙 추가",
-          summary: "ASS로 받은 자막을 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
+          summary: "ASS로 받은 자막을 트랙('… [ASS]')을 맨 앞에 둡니다. ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
           value: true,
         },
       },
