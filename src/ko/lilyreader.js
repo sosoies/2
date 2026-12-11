@@ -1,10 +1,10 @@
 const mangayomiSources = [
   {
     id: 123520201,
-    name: "LilyReader 만화",
+    name: "LilyReader Manga",
     lang: "ko",
     baseUrl: "https://www.lilyreader.online",
-    version: "1.0.1",
+    version: "1.0.0",
     isNsfw: false,
     itemType: 0,
     isManga: true,
@@ -12,10 +12,10 @@ const mangayomiSources = [
   },
   {
     id: 123520202,
-    name: "LilyReader 소설",
+    name: "LilyReader Novel",
     lang: "ko",
     baseUrl: "https://www.lilyreader.online",
-    version: "1.0.1",
+    version: "1.0.0",
     isNsfw: false,
     itemType: 2,
     isManga: false,
