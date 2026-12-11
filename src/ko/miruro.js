@@ -3497,7 +3497,7 @@ getSourcePreferences() {
         key: "miruro_gemini_api_key",
         editTextPreference: {
           title: "Gemini API Key",
-          summary: "Google AI Studio에서 발급한 키를 입력하세요.",
+          summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
           value: "",
           dialogTitle: "Gemini API Key",
           dialogMessage: "API Key를 입력하고 저장하세요.",
@@ -3551,7 +3551,7 @@ getSourcePreferences() {
         key: TC_PFX + "_sub_server_save",
         checkBoxPreference: {
           title: "자막을 서버에 저장",
-          summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
+          summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
           value: true,
         },
       },
