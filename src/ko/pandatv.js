@@ -994,39 +994,6 @@ class DefaultExtension extends MProvider {
         this.writePreferenceValue("pandatv_id", id);
         this.writePreferenceValue("pandatv_pw", pw);
         if (!this.hasCredentials()) throw new Error("계정을 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
-        await this.loginWithCredentials();
-        return this.diagResult(this._loginNote);
-    }
-
-    deleteAccountResult() {
-        this.writePreferenceValue("pandatv_id", "");
-        this.writePreferenceValue("pandatv_pw", "");
-        this.writePreferenceValue("pandatv_login_at", "");
-        this.invalidateSession();
-        return { list: [{ name: "저장된 계정과 로그인 세션을 삭제했습니다.", imageUrl: "", link: "/play/diag" }], hasNextPage: false };
-    }
-
-    async saveCookieResult(raw) {
-        var cookie = mergeCookies(raw);
-        if (!cookieValue(cookie, "sessKey")) {
-            throw new Error("입력한 쿠키에 sessKey가 없습니다. PC 브라우저 요청 헤더의 Cookie 값 전체를 붙여 넣어 주세요.");
-        }
-        this.setSessionCookie(cookie, true);
-        if (!this.readPreferenceValue("pandatv_session_cookie")) {
-            throw new Error("쿠키를 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
-        }
-        this._cache = null;
-        return this.diagResult();
-    }
-
-    async loginResult() {
-        if (this.hasCredentials()) {
-            await this.loginWithCredentials();
-            return this.diagResult(this._loginNote);
-        }
-        await this.ensureLoggedIn("", true);
-        return this.diagResult();
-    }
 
     async search(query, page, filters) {
         var text = String(query || "").trim();
