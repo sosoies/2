@@ -3435,7 +3435,7 @@ getSourcePreferences() {
         key: TC_PFX + "_sub_server",
         editTextPreference: {
           title: "자막 서버 주소",
-          summary: "같은 자막의 번역이 서버에 있으면 먼저 받아 옵니다. 번역한 자막을 서버에 올릴지는 아래 \'번역을 서버에 저장\'에서 정합니다. 비워 두면 서버를 사용하지 않습니다.",
+          summary: "자막 저장을 사용할 서버 주소입니다.",
           value: "",
           dialogTitle: "자막 서버 주소",
           dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다.",
@@ -3465,7 +3465,7 @@ getSourcePreferences() {
         key: TC_PFX + "_sub_server_save",
         listPreference: {
           title: "자막을 서버에 저장",
-          summary: "Gemini로 번역한 자막을 서버에 올려 두어, 다음에 같은 자막을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
+          summary: "번역한 사작을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
           valueIndex: 0,
           entries: ["사용", "사용 안 함"],
           entryValues: ["on", "off"]
