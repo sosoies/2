@@ -597,7 +597,7 @@ class DefaultExtension extends MProvider {
         key: "excluded_tags_custom",
         editTextPreference: {
           title: "제외할 태그 입력",
-          summary: "쉼표(,)로 구분해 입력합니다 (예: rape, female:snuff, 거유 ♀).",
+          summary: "쉼표(,)로 구분해 입력합니다.",
           dialogTitle: "제외할 태그",
           dialogMessage: "목록에서 숨길 태그를 쉼표로 구분해 입력하세요. 영문·한글·♀/♂ 표기를 지원합니다.",
           text: "",
