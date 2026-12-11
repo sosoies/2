@@ -4,7 +4,7 @@ const mangayomiSources = [
         "lang": "ko",
         "baseUrl": "https://stripchat.com",
         "apiUrl": "",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=stripchat.com",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://stripchat.com",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
