@@ -3527,8 +3527,8 @@ getSourcePreferences() {
       TC_PFX + "_drop_captions",
       TC_PFX + "_gemini_prefetch",
       TC_PFX + "_sub_server",
-      TC_PFX + "_sub_server_save",
-      TC_PFX + "_sub_server_token"
+      TC_PFX + "_sub_server_token",
+      TC_PFX + "_sub_server_save"
     ];
 
     var ordered = [];
