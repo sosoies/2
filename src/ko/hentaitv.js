@@ -408,7 +408,7 @@ class DefaultExtension extends MProvider {
         }, {
             key: GEMINI_PREF_KEY,
             editTextPreference: {
-                title: "Gemini API 키",
+                title: "Gemini API Key",
                 summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
                 value: "",
                 dialogTitle: "Gemini Key",
