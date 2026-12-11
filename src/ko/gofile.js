@@ -17,7 +17,6 @@ const mangayomiSources = [
 
 const STORE_LINKS = "gofile_saved_links";
 const STORE_ADD_N = "gofile_add_n";
-const STORE_REN_N = "gofile_ren_n";
 const STORE_REM_N = "gofile_rem_n";
 const STORE_BATCH = "gofile_last_batch";
 const STORE_INFO = "gofile_folder_info";
@@ -398,12 +397,6 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    renameKey(links) {
-        var batch = this.lastBatch(links);
-        var sig = batch.map(function (l) { return l.code + (l.name ? "n" : ""); }).join(",");
-        return "gofile_lastname_" + (parseInt(this.readStore(STORE_REN_N), 10) || 0) + "_" + this._hash(sig);
-    }
-
     removeKey(links) {
         var h = 0, str = links.map(function (l) { return l.code + "=" + (l.name || ""); }).join("|");
         for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
@@ -471,22 +464,11 @@ class DefaultExtension extends MProvider {
             changed = true;
             this.writeStore(STORE_REM_N, String((parseInt(this.readStore(STORE_REM_N), 10) || 0) + 1));
         }
-        var renKey = this.renameKey(links);
         var added = this.parseLinks(this.setting(this.addKey()));
         if (added.length) {
             added.forEach(push);
             this.writeStore(STORE_ADD_N, String((parseInt(this.readStore(STORE_ADD_N), 10) || 0) + 1));
             this.writeStore(STORE_BATCH, JSON.stringify(added.map(function (a) { return a.code; })));
-        }
-        var newName = links.length ? String(this.setting(renKey) || "").trim() : "";
-        if (newName) {
-            var value = newName === "-" ? "" : newName.replace(/^[\s|]+|[\s|]+$/g, "").slice(0, 60);
-            var batch = this.lastBatch(links);
-            for (var bi = 0; bi < batch.length; bi++) {
-                batch[bi].name = value === this.shortLink(batch[bi].code) ? "" : value;
-            }
-            changed = true;
-            this.writeStore(STORE_REN_N, String((parseInt(this.readStore(STORE_REN_N), 10) || 0) + 1));
         }
         if (changed) this.writeStore(STORE_LINKS, JSON.stringify(links));
         this._linksMemo = { at: Date.now(), list: links };
@@ -930,7 +912,7 @@ class DefaultExtension extends MProvider {
         };
     }
 
-async bunkrVideo(page) {
+    async bunkrVideo(page) {
         var hit = this._playCache[page];
         if (hit && Date.now() - hit.at < 120000) return hit.list;
         var m = String(page).match(/^https?:\/\/([^/]+)(\/.*)$/);
@@ -1042,43 +1024,23 @@ async bunkrVideo(page) {
             key: this.addKey(),
             editTextPreference: {
                 title: "➕ 링크 저장",
-                summary: "Gofile 또는 Bunkr 링크를 입력하고, 원할 경우 | 뒤에 이름을 적으세요(예: 링크 | 이름).",
+                summary: "Gofile 또는 Bunkr 링크를 입력하세요.",
                 value: "",
                 dialogTitle: "링크 저장",
                 dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 세로 막대(|)와 항목 이름(선택)을 입력하세요. 예: https://gofile.io/d/XXXX | 내 비디오",
             },
         }];
-        if (links.length) {
-            var batch = this.lastBatch(links);
-            var one = batch.length === 1 ? batch[0] : null;
-            var batchName = batch[0] && batch[0].name ? batch[0].name : "";
-            var forWhat = one
-                ? (one.name ? one.name + " — " : "") + this.shortLink(one.code) + (one.name ? "" : " (이름 없음)")
-                : "방금 추가된 링크 " + batch.length + "개" + (batchName ? " — " + batchName : " (이름 없음)");
-            prefs.push({
-                key: this.renameKey(links),
-                editTextPreference: {
-                    title: (one ? " 마지막 링크 항목 이름" : " 방금 저장한 링크 묶음 이름") + " (- 입력 시 이름 삭제)",
-                    summary: "대상: " + forWhat,
-                    value: "",
-                    dialogTitle: one ? "마지막 링크 항목 이름" : "방금 저장한 링크 " + batch.length + "개의 항목 이름",
-                    dialogMessage: (one
-                        ? self.shortLink(one.code) + " 항목의 이름을 입력하세요."
-                        : "함께 저장한 링크 " + batch.length + "개를 하나의 모음으로 묶을 이름을 입력하세요.") + " 이름을 지우려면 - 를 입력하세요.",
-                },
-            });
-            var view = links.slice().reverse();
-            prefs.push({
-                key: this.removeKey(links),
-                multiSelectListPreference: {
-                    title: "➖ 링크 제거",
-                    summary: "제거할 링크를 선택하고 확인을 누르세요.",
-                    entries: view.map(function (l) { return l.name || niceOf(l.code); }),
-                    entryValues: view.map(function (l) { return l.code; }),
-                    values: [],
-                },
-            });
-        }
+        var view = links.slice().reverse();
+        prefs.push({
+            key: this.removeKey(links),
+            multiSelectListPreference: {
+                title: "➖ 링크 제거",
+                summary: "제거할 링크를 선택하고 확인을 누르세요.",
+                entries: view.map(function (l) { return l.name || niceOf(l.code); }),
+                entryValues: view.map(function (l) { return l.code; }),
+                values: [],
+            },
+        });
         return prefs;
     }
-                }
+}
