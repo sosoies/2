@@ -4,14 +4,14 @@ const mangayomiSources = [
         "lang": "ko",
         "baseUrl": "https://www.pandalive.co.kr",
         "apiUrl": "https://api.pandalive.co.kr",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://www.pandalive.co.kr",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pandalive.co.kr",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
         "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/ko/pandatv.js",
+        "pkgPath": "anime/src/it/pandatv.js",
     },
 ];
 
@@ -994,6 +994,39 @@ class DefaultExtension extends MProvider {
         this.writePreferenceValue("pandatv_id", id);
         this.writePreferenceValue("pandatv_pw", pw);
         if (!this.hasCredentials()) throw new Error("계정을 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        await this.loginWithCredentials();
+        return this.diagResult(this._loginNote);
+    }
+
+    deleteAccountResult() {
+        this.writePreferenceValue("pandatv_id", "");
+        this.writePreferenceValue("pandatv_pw", "");
+        this.writePreferenceValue("pandatv_login_at", "");
+        this.invalidateSession();
+        return { list: [{ name: "저장된 계정과 로그인 세션을 삭제했습니다.", imageUrl: "", link: "/play/diag" }], hasNextPage: false };
+    }
+
+    async saveCookieResult(raw) {
+        var cookie = mergeCookies(raw);
+        if (!cookieValue(cookie, "sessKey")) {
+            throw new Error("입력한 쿠키에 sessKey가 없습니다. PC 브라우저 요청 헤더의 Cookie 값 전체를 붙여 넣어 주세요.");
+        }
+        this.setSessionCookie(cookie, true);
+        if (!this.readPreferenceValue("pandatv_session_cookie")) {
+            throw new Error("쿠키를 이 앱에 저장하지 못했습니다(저장소 쓰기 실패).");
+        }
+        this._cache = null;
+        return this.diagResult();
+    }
+
+    async loginResult() {
+        if (this.hasCredentials()) {
+            await this.loginWithCredentials();
+            return this.diagResult(this._loginNote);
+        }
+        await this.ensureLoggedIn("", true);
+        return this.diagResult();
+    }
 
     async search(query, page, filters) {
         var text = String(query || "").trim();
@@ -1282,7 +1315,7 @@ class DefaultExtension extends MProvider {
             {
                 key: "pandatv_manual_cookie",
                 editTextPreference: {
-                    title: "로그인 쿠키",
+                    title: "Pandatv 로그인 쿠키",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
                     value: "",
                     dialogTitle: "sessKey",
@@ -1292,4 +1325,4 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-}
+    }
