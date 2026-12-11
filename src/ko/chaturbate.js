@@ -868,8 +868,8 @@ class DefaultExtension extends MProvider {
             {
                 key: "cb_cookie",
                 editTextPreference: {
-                    title: "Chaturbate 로그인 쿠키",
-                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
+                    title: "로그인 쿠키",
+                    summary: "웹뷰 쿠키 전달이 안되면 사용하세요.",
                     value: "",
                     dialogTitle: "sessionid",
                     dialogMessage: "F12 > Application > Cookies > sessionid 값을 넣으세요."
