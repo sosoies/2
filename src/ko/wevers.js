@@ -5,14 +5,13 @@ const mangayomiSources = [{
     "baseUrl": "https://weverse.io",
     "apiUrl": "https://global.apis.naver.com/weverse/wevweb",
     "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=weverse.io",
-    "version": "0.7.3",
+    "version": "1.0.0",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
     "isNsfw": false
 }];
 
-// ---- 순수 JS HMAC-SHA1 + base64 (런타임에 SHA/HMAC/base64가 없음) ----
 function _utf8(s) {
     const out = [];
     for (let i = 0; i < s.length; i++) {
@@ -93,7 +92,6 @@ class DefaultExtension extends MProvider {
         return { "User-Agent": _UA, "Referer": _BASE_URL + "/", "Origin": _BASE_URL };
     }
 
-    // 위버스 웹 API 서명: (경로+쿼리)[:255] + wmsgpad 를 HMAC-SHA1 → base64 → wmd
     _sign(path, params, key) {
         const q = [];
         const all = Object.assign({ appId: _APP_ID, language: "ko", platform: "WEB", wpf: "pc" }, params || {});
@@ -116,7 +114,6 @@ class DefaultExtension extends MProvider {
         return h;
     }
 
-    // 위버스 웹 스크립트에서 서명 키 후보(40자리 16진수) 찾기
     async _discoverKeys() {
         if (this._disc) return this._disc;
         const found = [];
@@ -180,7 +177,6 @@ class DefaultExtension extends MProvider {
         try { return JSON.parse(res.body); } catch (e) { throw new Error("JSON 해석 실패 @ " + path); }
     }
 
-    // 여러 후보 주소를 차례로 시도
     async _tryPaths(paths, params) {
         const errs = [];
         for (const pth of paths) {
@@ -196,7 +192,6 @@ class DefaultExtension extends MProvider {
             if (j && j.communityId) return { id: j.communityId, code: code, raw: j };
             errs.push("communityId 없음");
         } catch (e) { errs.push(String(e && e.message ? e.message : e)); }
-        // 대체: 웹 페이지에 들어 있는 communityId 찾기
         try {
             const client = new Client();
             const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
@@ -216,8 +211,6 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
-
-    // 게시물/영상 응답에서 회차 썸네일 주소를 최대한 폭넓게 추출
     _postThumbnail(post, video) {
         const roots = [video || {}, post && post.extension || {}, post || {}];
         const found = [];
@@ -252,7 +245,6 @@ class DefaultExtension extends MProvider {
     }
 
     async _communityImage(code) {
-        // 1) 커뮤니티 조회 API 응답에서 이미지 필드 탐색
         try {
             const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
             const raw = JSON.stringify(j || {});
@@ -261,7 +253,6 @@ class DefaultExtension extends MProvider {
             if (u) return u;
         } catch (e) { /* 다음 방법으로 대체 */ }
 
-        // 2) 위버스 아티스트 웹 페이지에서 og:image 또는 이미지 URL 탐색
         try {
             const client = new Client();
             const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
@@ -278,7 +269,6 @@ class DefaultExtension extends MProvider {
     _card(code, name, imageUrl) {
         const link = this._linkFor(code);
         const img = this._normUrl(imageUrl || "");
-        // Mangayomi 목록 카드에서 식별자로 사용하는 url과 상세 진입용 link를 모두 제공
         return {
             name: name || code,
             url: link,
@@ -311,11 +301,10 @@ class DefaultExtension extends MProvider {
         return m ? m[1].toLowerCase() : String(link).trim().toLowerCase();
     }
 
-    _tabFromLink(link) { return "live"; } // 미디어 탭은 지원하지 않음
+    _tabFromLink(link) { return "live"; }
 
     _linkFor(code) { return _BASE_URL + "/" + code + "/live"; }
 
-    // ---- 아티스트 목록 저장/추가/삭제 (확장 설정) ----
     _read(key) {
         try { return String(new SharedPreferences().getString(key, "") || ""); } catch (e) { return ""; }
     }
@@ -333,7 +322,7 @@ class DefaultExtension extends MProvider {
     _storedList() {
         let list = null;
         try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
-        if (!Array.isArray(list)) list = [{ code: "hebi", name: "", imageUrl: "" }]; // 처음 실행: hebi 기본 등록
+        if (!Array.isArray(list)) list = [{ code: "hebi", name: "", imageUrl: "" }];
         return list.map(a => ({
             code: a.code,
             name: a.name || "",
@@ -353,7 +342,6 @@ class DefaultExtension extends MProvider {
         });
         return out;
     }
-    // 설정에서 입력한 추가/삭제를 반영하고 현재 목록을 돌려준다
     _sync() {
         const memo = this._syncMemo;
         if (memo && Date.now() - memo.at < 1500) return memo.list.slice();
@@ -469,7 +457,6 @@ class DefaultExtension extends MProvider {
             if (!np || typeof np !== "object" || Object.keys(np).length === 0 || posts.length === 0) break;
             next = np;
         }
-        // 최신순으로 정렬하고, 앱이 제목 속 숫자를 회차 번호로 오해하지 않도록 앞에 순번을 붙인다
         chapters.sort((a, b) => (Number(b.dateUpload) || 0) - (Number(a.dateUpload) || 0));
         const n = chapters.length;
         chapters.forEach((c, i) => { c.name = (n - i) + "화 " + c.name; });
@@ -490,7 +477,6 @@ class DefaultExtension extends MProvider {
         try { info = JSON.parse(url); } catch (e) { throw new Error("잘못된 회차 주소입니다"); }
         if (!info.videoId && !info.postId) throw new Error("재생할 영상 ID가 없습니다");
         const headers0 = { "User-Agent": _UA, "Referer": _BASE_URL + "/" };
-        // 라이브 다시보기: 재생 정보 API에서 m3u8 주소를 찾는다 (실패하면 일반 VOD 방식으로)
         if (info.tab === "live" && info.postId) {
             try {
                 const lj = await this._getJson("/video/v1.2/lives/" + info.postId + "/playInfo", { "preview.format": "json" });
@@ -509,7 +495,6 @@ class DefaultExtension extends MProvider {
         }
         if (!info.videoId) throw new Error("라이브 재생 주소를 찾지 못했습니다 — 멤버십 전용이거나 아직 다시보기가 없는 영상일 수 있습니다");
         if (!info.infra && info.postId) {
-            // 목록 응답에는 재생용 infraVideoId가 없을 수 있어 게시글 상세에서 가져온다
             try {
                 const pj = await this._getJson("/post/v1.0/post-" + info.postId, { fieldSet: "postV1" });
                 const pv = (pj.extension && (pj.extension.video || pj.extension.videoLive || pj.extension.live)) || {};
@@ -559,11 +544,9 @@ class DefaultExtension extends MProvider {
             const isKo = lang.indexOf("ko") === 0 || /한국어|korean|\[ko/i.test(lbl);
             subs.push({ file: c.source, label: isKo ? "한국어" : lbl, _ko: isKo ? 1 : 0 });
         }
-        // 한국어 자막을 맨 앞으로 (앱이 첫 번째 자막을 기본으로 고르도록)
         subs.sort((a, b) => b._ko - a._ko);
         const cleanSubs = subs.map(x => ({ file: x.file, label: x.label }));
         if (cleanSubs.length) videos.forEach(v => { v.subtitles = cleanSubs; });
-        // 가장 높은 화질을 맨 앞으로 (앱이 첫 번째 영상을 기본으로 재생)
         videos.sort((a, b) => (b._h - a._h) || (b._br - a._br));
         videos.forEach(v => { delete v._h; delete v._br; });
         if (!videos.length) {
@@ -590,7 +573,7 @@ class DefaultExtension extends MProvider {
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분합니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts"
+                dialogMessage: "예: https://weverse.io/xxx"
             } },
             { key: "sign_key", editTextPreference: {
                 title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
@@ -608,17 +591,17 @@ class DefaultExtension extends MProvider {
         const prefs = [
             { key: this._addKey(), editTextPreference: {
                 title: "➕ 아티스트 추가",
-                summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분하고, | 뒤에 표시 이름을 적을 수 있습니다.",
+                summary: "위버스 주소 또는 코드를 입력하세요.",
                 value: "",
                 dialogTitle: "아티스트 추가",
-                dialogMessage: "예: https://weverse.io/hebi/live  또는  bts | 방탄소년단 , seventeen"
+                dialogMessage: "예: https://weverse.io/xxx"
             } }
         ];
         if (list.length) {
             const view = list.slice().reverse();
             prefs.push({ key: this._remKey(list), multiSelectListPreference: {
                 title: "➖ 아티스트 제거",
-                summary: "제거할 아티스트를 선택하고 확인을 누르세요. 선택 없이 확인하면 아무것도 삭제되지 않습니다.",
+                summary: "아티스트를 선택하고 확인을 누르세요.",
                 entries: view.map(a => a.name ? a.name + " (" + a.code + ")" : a.code),
                 entryValues: view.map(a => a.code),
                 values: []
@@ -630,7 +613,7 @@ class DefaultExtension extends MProvider {
                 value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
             } },
             { key: "access_token", editTextPreference: {
-                title: "Wevers 쿠키", summary: "엑세스 토큰을 넣어야합니다.",
+                title: "로그인 쿠키", summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                 value: "", dialogTitle: "we2_access_token", dialogMessage: "F12 > Application > Cookies > we2_access_token 값을 넣으세요."
             } }
         ]);
