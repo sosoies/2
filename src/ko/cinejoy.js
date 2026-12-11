@@ -3,7 +3,7 @@ const mangayomiSources = [{
     "lang": "ko",
     "baseUrl": "https://cinejoy.pk",
     "apiUrl": "",
-    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://cinejoy.pk,
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://cinejoy.pk",
     "typeSource": "single",
     "itemType": 1,
     "isNsfw": true,
