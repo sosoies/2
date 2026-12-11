@@ -31,7 +31,7 @@ const BUNKR_HOSTS = ["bunkr.cr", "bunkr.si", "bunkr.fi", "bunkr.ph", "bunkr.ws",
 const BUNKR_SEARCH_HOST = "bunkrsearch.link";
 const VIDEO_EXT = /\.(mp4|mkv|webm|mov|m4v|m4a|avi|ts|m3u8)$/i;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const VERSION = "1.48.0";
+const VERSION = "1.0.0";
 
 function listScript() {
     return `(function () {
