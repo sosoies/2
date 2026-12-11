@@ -1,1 +1,275 @@
+const mangayomiSources = [{
+    "id": 614820937,
+    "name": "씨미 (CI.ME)",
+    "lang": "ko",
+    "baseUrl": "https://ci.me",
+    "apiUrl": "",
+    "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
+    "version": "1.0.0",
+    "sourceCodeLanguage": 1,
+    "itemType": 1,
+    "isManga": false,
+    "isNsfw": false,
+    "hasCloudflare": false
+}];
 
+class DefaultExtension extends MProvider {
+    get supportsLatest() { return true; }
+
+    get base() {
+        let v = "";
+        try { v = (new SharedPreferences().get("site_url") || "").trim(); } catch (e) { v = ""; }
+        return (v || this.source.baseUrl || "https://ci.me").replace(/\/+$/, "");
+    }
+
+    get authCookie() {
+        try {
+            const v = (new SharedPreferences().get("auth_cookie") || "").trim();
+            return /^[^;,\s"]+$/.test(v) ? v : "";
+        } catch (e) { return ""; }
+    }
+
+    getHeaders(url) {
+        const b = (this.source.baseUrl || "https://ci.me").replace(/\/+$/, "");
+        return {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36",
+            "Referer": b + "/",
+            "Origin": b
+        };
+    }
+
+    // ---------- helpers ----------
+    apiHeaders(referer) {
+        const h = this.getHeaders(this.base);
+        h["Accept"] = "application/json";
+        if (referer) h["Referer"] = referer;
+        const c = this.authCookie;
+        if (c) h["Cookie"] = "mauth-authorization-code=" + c;
+        return h;
+    }
+
+    async getJson(url, referer) {
+        const res = await new Client().get(url, this.apiHeaders(referer));
+        if (res.statusCode === 404) throw new Error("씨미: 찾을 수 없습니다 (404)");
+        if (res.statusCode === 401 || res.statusCode === 403)
+            throw new Error("씨미: 로그인이 필요합니다. 설정에 로그인 쿠키를 넣어 주세요.");
+        if (res.statusCode !== 200) throw new Error("씨미: HTTP " + res.statusCode);
+        let j;
+        try { j = JSON.parse(res.body); } catch (e) { throw new Error("씨미: 응답을 읽지 못했습니다"); }
+        return j && j.data !== undefined ? j.data : j;
+    }
+
+    sectionItems(data) {
+        const out = [];
+        const sections = Array.isArray(data?.sections) ? data.sections : (data?.section ? [data.section] : []);
+        for (const s of sections) if (Array.isArray(s?.items)) for (const it of s.items) out.push(it);
+        return out;
+    }
+
+    liveCards(items, query) {
+        const q = (query || "").trim().toLowerCase();
+        const list = [], seen = {};
+        for (const it of items) {
+            if (!it || it.state !== "ACTIVE" || !it.channel || !it.channel.slug) continue;
+            if (it.isAdult && !this.authCookie) continue;
+            const slug = String(it.channel.slug);
+            if (seen[slug]) continue;
+            const name = String(it.channel.name || slug);
+            if (q && (name + " " + slug + " " + (it.title || "")).toLowerCase().indexOf(q) < 0) continue;
+            seen[slug] = 1;
+            list.push({ name: name + (it.isAdult ? " 🔞" : ""), link: slug, imageUrl: this.img(it.imageUrl) });
+        }
+        return list;
+    }
+
+    img(u) { return typeof u === "string" && /^https?:\/\//i.test(u) ? u : ""; }
+
+    cleanSlug(s) {
+        let v = String(s || "").trim();
+        const m = /ci\.me\/@([^\/?#]+)/i.exec(v);
+        if (m) v = m[1];
+        return decodeURIComponent(v.replace(/^@/, ""));
+    }
+
+    // ---------- browse ----------
+    async livesPage(sort, query) {
+        const data = await this.getJson(this.base + "/api/app/lives?sort=" + sort, this.base + "/");
+        return { list: this.liveCards(this.sectionItems(data), query), hasNextPage: false };
+    }
+
+    async getPopular(page) {
+        if (page > 1) return { list: [], hasNextPage: false };
+        return await this.livesPage("POPULAR", "");
+    }
+
+    async getLatestUpdates(page) {
+        if (page > 1) return { list: [], hasNextPage: false };
+        return await this.livesPage("RECENT", "");
+    }
+
+    async search(query, page, filters) {
+        if (page > 1) return { list: [], hasNextPage: false };
+        const q = (query || "").trim();
+        if (!q) return await this.livesPage("POPULAR", "");
+        // @핸들 또는 주소를 직접 입력하면 그 채널을 바로 연다
+        if (q.charAt(0) === "@" || /ci\.me\/@/i.test(q)) {
+            const slug = this.cleanSlug(q);
+            return { list: [{ name: "@" + slug, link: slug, imageUrl: "" }], hasNextPage: false };
+        }
+        const a = await this.getJson(this.base + "/api/app/lives?sort=POPULAR", this.base + "/");
+        const b = await this.getJson(this.base + "/api/app/lives?sort=RECENT", this.base + "/");
+        return { list: this.liveCards(this.sectionItems(a).concat(this.sectionItems(b)), q), hasNextPage: false };
+    }
+
+    // ---------- detail ----------
+    async getDetail(url) {
+        const slug = this.cleanSlug(url);
+        const pageUrl = this.base + "/@" + slug;
+        let live = null, channel = null;
+        try {
+            const d = await this.getJson(this.base + "/api/app/page/live/" + encodeURIComponent(slug), pageUrl + "/live");
+            live = d && d.live ? d.live : null;
+            channel = (d && d.channel) || (live && live.channel) || null;
+        } catch (e) { live = null; }
+
+        const chapters = [];
+        if (live && live.state === "ACTIVE") {
+            chapters.push({
+                name: "🔴 LIVE · " + (live.title || "방송 중"),
+                url: "live:" + slug,
+                dateUpload: String(Date.parse(live.openedAt || "") || Date.now()),
+                scanlator: "라이브"
+            });
+        }
+
+        // 다시보기 (최근 목록 최대 3쪽)
+        let cont = "", pages = 0, name = channel && channel.name ? String(channel.name) : slug, cover = this.img(live && live.imageUrl);
+        while (pages < 3) {
+            let u = this.base + "/api/app/channels/" + encodeURIComponent(slug) + "/videos?sort=RECENT&limit=30";
+            if (cont) u += "&continuation=" + encodeURIComponent(cont);
+            let data;
+            try { data = await this.getJson(u, pageUrl + "/vods"); } catch (e) { break; }
+            const items = this.sectionItems(data);
+            for (const it of items) {
+                if (!it || !/^[0-9]{1,20}$/.test(String(it.id)) || (it.state && it.state !== "ACTIVE")) continue;
+                if (it.isAdult && !this.authCookie) continue;
+                if (it.channel && it.channel.name && name === slug) name = String(it.channel.name);
+                if (!cover) cover = this.img(it.imageUrl);
+                const mins = typeof it.duration === "number" ? Math.round(it.duration / 60000) : 0;
+                chapters.push({
+                    name: String(it.title || ("영상 " + it.id)) + (mins ? " (" + mins + "분)" : ""),
+                    url: "vod:" + slug + ":" + it.id,
+                    dateUpload: String(Date.parse(it.liveOpenedAt || it.openedAt || "") || Date.now()),
+                    scanlator: "다시보기"
+                });
+            }
+            cont = data && data.hasMoreData === true && typeof data.continuation === "string" ? data.continuation : "";
+            pages++;
+            if (!cont) break;
+        }
+
+        return {
+            name: name,
+            link: slug,
+            imageUrl: cover,
+            description: (live && live.title ? "방송 제목: " + live.title + "\n" : "") + pageUrl,
+            author: name,
+            genre: ["씨미", "라이브"],
+            status: live && live.state === "ACTIVE" ? 0 : 5,
+            chapters: chapters
+        };
+    }
+
+    // ---------- video ----------
+    streamHeaders() {
+        return { "User-Agent": this.getHeaders("")["User-Agent"], "Origin": "https://ci.me", "Referer": "https://ci.me/" };
+    }
+
+    async getVideoList(url) {
+        const parts = String(url).split(":");
+        if (parts[0] === "live") return await this.liveVideo(parts[1]);
+        if (parts[0] === "vod") return await this.vodVideo(parts[1], parts[2]);
+        // 호환: 슬러그만 들어온 경우 라이브로 처리
+        return await this.liveVideo(this.cleanSlug(url));
+    }
+
+    async liveVideo(slug) {
+        const d = await this.getJson(this.base + "/api/app/page/live/" + encodeURIComponent(slug), this.base + "/@" + slug + "/live");
+        const live = d && d.live;
+        if (!live || live.state !== "ACTIVE") throw new Error("지금은 방송 중이 아닙니다.");
+        const m3u8 = live.playback && live.playback.url;
+        if (!m3u8) {
+            throw new Error(live.isAdult
+                ? "연령 제한 방송입니다. 설정에 씨미 로그인 쿠키(mauth-authorization-code)를 넣어 주세요."
+                : "재생 주소를 찾지 못했습니다.");
+        }
+        const headers = this.streamHeaders();
+        const out = [];
+        const uhd = live.playback.urlUhd;
+        if (uhd) out.push(await this.hlsVideo(uhd, headers, "4K (UHD)"));
+        out.push(await this.hlsVideo(m3u8, headers, "자동 (HLS)"));
+        return out;
+    }
+
+    async hlsVideo(m3u8, headers, label) {
+        const proxied = await createHlsProxyUrl(m3u8, headers);
+        return { url: proxied, originalUrl: m3u8, quality: label, headers: headers, subtitles: [] };
+    }
+
+    async vodVideo(slug, id) {
+        if (!/^[0-9]{1,20}$/.test(String(id))) throw new Error("잘못된 영상 주소입니다.");
+        const ref = this.base + "/@" + slug + "/vods/" + id;
+        const data = await this.getJson(this.base + "/api/app/videos/" + id, ref);
+        if (data.state && data.state !== "ACTIVE") throw new Error("아직 재생할 수 없는 영상입니다.");
+        const m3u8 = data.playback && data.playback.url;
+        if (!m3u8) {
+            throw new Error(data.isAdult
+                ? "연령 제한 영상입니다. 설정에 씨미 로그인 쿠키를 넣어 주세요."
+                : "재생 주소를 찾지 못했습니다.");
+        }
+        // 서명 쿠키(CloudFront-*) 받기
+        const h = this.apiHeaders(ref);
+        h["Content-Type"] = "application/json";
+        const res = await new Client().post(this.base + "/api/app/streams/sign-cookie", h, { type: "VIDEO", videoId: id });
+        if (res.statusCode === 401 || res.statusCode === 403)
+            throw new Error("씨미: 이 영상은 로그인이 필요합니다.");
+        if (res.statusCode !== 200) throw new Error("씨미: 서명 쿠키 HTTP " + res.statusCode);
+        let raw = "";
+        for (const k in res.headers) if (k.toLowerCase() === "set-cookie") raw = String(res.headers[k]);
+        const vals = {};
+        const re = /(CloudFront-(?:Policy|Signature|Key-Pair-Id))=([^;,\s]+)/g;
+        let m;
+        while ((m = re.exec(raw)) !== null) vals[m[1]] = m[2];
+        if (!vals["CloudFront-Policy"] || !vals["CloudFront-Signature"] || !vals["CloudFront-Key-Pair-Id"])
+            throw new Error("씨미: 서명 쿠키를 받지 못했습니다.");
+        const headers = this.streamHeaders();
+        headers["Cookie"] = Object.keys(vals).map(k => k + "=" + vals[k]).join("; ");
+        return [await this.hlsVideo(m3u8, headers, "자동 (HLS)")];
+    }
+
+    // ---------- settings ----------
+    getSourcePreferences() {
+        return [
+            {
+                key: "auth_cookie",
+                editTextPreference: {
+                    title: "로그인 쿠키 (연령 제한용)",
+                    summary: "연령 제한 방송·영상을 볼 때만 입력. 비워 두면 사용 안 함",
+                    value: "",
+                    dialogTitle: "mauth-authorization-code",
+                    dialogMessage: "씨미에 로그인한 브라우저의 ci.me 쿠키 mauth-authorization-code 값을 붙여 넣으세요. 쿠키 사용은 계정 제재 위험이 있습니다."
+                }
+            },
+            {
+                key: "site_url",
+                editTextPreference: {
+                    title: "사이트 주소",
+                    summary: "비워 두면 https://ci.me",
+                    value: "",
+                    dialogTitle: "사이트 주소",
+                    dialogMessage: "예: https://ci.me"
+                }
+            }
+        ];
+    }
+              }
