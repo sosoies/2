@@ -1377,7 +1377,7 @@ class DefaultExtension extends MProvider {
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 새 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
                     value: "",
                     dialogTitle: "sessKey",
-                    dialogMessage: "개발자도구 > 어플리케이션 > sessKey 값을 넣으세요.",
+                    dialogMessage: "F12 > Application > Cookies > sessKey 값을 넣으세요.",
                     text: "",
                 },
             },
