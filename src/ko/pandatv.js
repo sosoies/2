@@ -114,6 +114,15 @@ function userFrom(text) {
     return "";
 }
 
+function normalizeCookieInput(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    if (s.indexOf("=") === -1 && s.indexOf(";") === -1) {
+        return "sessKey=" + s;
+    }
+    return s;
+}
+
 function mergeCookies() {
     var map = {};
     var order = [];
@@ -431,7 +440,7 @@ class DefaultExtension extends MProvider {
 
     restoreSavedCookie() {
         var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
-        var manual = String(this.readUiPreference("pandatv_manual_cookie") || "").trim();
+        var manual = normalizeCookieInput(this.readUiPreference("pandatv_manual_cookie"));
         // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
         this._cookie = mergeCookies(saved || manual);
         this._loggedIn = false;
@@ -1374,10 +1383,10 @@ class DefaultExtension extends MProvider {
                 key: "pandatv_manual_cookie",
                 editTextPreference: {
                     title: "Pandatv 쿠키",
-                    summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요. 새 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
+                    summary: "sessKey 값만 넣어도 되며, 여러 쿠키를 넣을 때는 이름=값; 형태로 입력하세요. 웹뷰 로그인 성공 시 기존 수동 쿠키는 자동 초기화됩니다.",
                     value: "",
                     dialogTitle: "sessKey",
-                    dialogMessage: "F12 > Application > Cookies > sessKey 값을 넣으세요.",
+                    dialogMessage: "F12 > Application > Cookies > sessKey 값만 넣으세요.",
                     text: "",
                 },
             },
