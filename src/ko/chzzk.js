@@ -232,7 +232,7 @@ class DefaultExtension extends MProvider {
                 key: "show_adult",
                 checkBoxPreference: {
                     title: "19+ 방송 표시",
-                    summary: "목록에 연령 제한 항목을 포함합니다. 재생에는 로그인 쿠키가 필요합니다.,
+                    summary: "목록에 연령 제한 항목을 포함합니다. 재생에는 로그인 쿠키가 필요합니다.",
                     value: false
                 }
             },
