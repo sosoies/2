@@ -813,21 +813,12 @@ class DefaultExtension extends MProvider {
         return this.getPopular(page);
     }
 
-    async search(query, page, filters) {
+    async search(query, page) {
         var q = String(query == null ? "" : query).trim();
-        if (!q) q = this.selectValue(filters, "추천 검색어");
         var code = this.linkCode(q);
         if (code) return { list: [this.card(code)], hasNextPage: false };
-        var mode = this.searchMode(filters);
         if (q) {
-            if (mode === "gofile") {
-                var links = this.savedLinks().filter(function (l) {
-                    return l.code.toLowerCase().indexOf(q.toLowerCase()) !== -1 || String(l.name || "").toLowerCase().indexOf(q.toLowerCase()) !== -1;
-                });
-                var self = this;
-                return { list: links.map(function (l) { return self.card(l.code, l.name); }), hasNextPage: false };
-            }
-            return this.bunkrSearch(q, page || 1, mode === "video" ? "video" : "album");
+            return this.bunkrSearch(q, page || 1, "album");
         }
         if ((page || 1) > 1) return { list: [], hasNextPage: false };
         var allSaved = this.savedLinks().slice().reverse(), self2 = this;
@@ -905,7 +896,7 @@ class DefaultExtension extends MProvider {
             name: this.customName(code) || f.title || this.shortLink(code),
             link: this.cardPath(code),
             imageUrl: this.coverOf(code),
-            description: this.linkUrl(code) + "\n\nGofile " + VERSION,
+            description: "",
             genre: [],
             status: 1,
             chapters: chapters,
@@ -964,47 +955,8 @@ class DefaultExtension extends MProvider {
         }];
     }
 
-    selectValue(filters, name) {
-        try {
-            for (var i = 0; i < (filters || []).length; i++) {
-                var f = filters[i];
-                if (f && f.type_name === "SelectFilter" && f.name === name && f.values && typeof f.state === "number") {
-                    var v = f.values[f.state];
-                    return v && v.value ? v.value : "";
-                }
-            }
-        } catch (e) {}
-        return "";
-    }
-
-    searchMode(filters) {
-        var v = this.selectValue(filters, "검색 대상");
-        if (v === "album" || v === "video" || v === "gofile") return v;
-        return "album";
-    }
-
     getFilterList() {
-        return [
-            {
-                type_name: "SelectFilter",
-                name: "검색 대상",
-                state: 0,
-                values: [
-                    { type_name: "SelectOption", name: "Bunkr 앨범", value: "album" },
-                    { type_name: "SelectOption", name: "Bunkr 비디오", value: "video" },
-                    { type_name: "SelectOption", name: "Gofile", value: "gofile" },
-                ],
-            },
-            {
-                type_name: "SelectFilter",
-                name: "추천 검색어",
-                state: 0,
-                values: [
-                    { type_name: "SelectOption", name: "— 선택 안 함 —", value: "" },
-                ],
-            },
-            { type_name: "HeaderFilter", name: "Gofile 또는 Bunkr 링크를 붙여넣거나 검색어를 입력해 탐색합니다." },
-        ];
+        return [];
     }
 
     getSourcePreferences() {
