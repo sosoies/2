@@ -3457,23 +3457,23 @@ getSourcePreferences() {
         key: "miruro_anissia_mode",
         checkBoxPreference: {
           title: "애니시아 자막",
-          summary: "애니시아에서 자막을 찾습니다. 못 찾았을 때 진단 자막을 목록 맨 끝에 표시합니다.",
+          summary: "애니시아에서 자막을 찾습니다. 못 찾았으면 애니시아 진단이라고 표시하고 자막에 아유를 표시합니다",
           value: true,
     },
   },
       {
         key: TC_PFX + "_extra_blogs",
         checkBoxPreference: {
-          title: "Kairan / Csora 블로그 검색",
-          summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다.",
+          title: "Kairan·Csora 검색",
+          summary: "애니시아와 Kairan·Csora를 동시에 찾아서, 먼저 찾는 쪽을 사용합니다.",
           value: true,
         },
       },
       {
         key: TC_PFX + "_ass_native",
         checkBoxPreference: {
-          title: "ASS 원본 트랙 추가",
-          summary: "ASS로 받은 자막을 트랙('… [ASS]')을 맨 앞에 둡니다. ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
+          title: "ASS 자막",
+          summary: "ASS 자막을 가져옵니다.",
           value: true,
         },
       },
@@ -3481,7 +3481,7 @@ getSourcePreferences() {
         key: TC_PFX + "_ass_signs",
         checkBoxPreference: {
           title: "ASS 자막의 간판·노래 줄 제외",
-          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다.",
+          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 남을 수 있습니다.",
           value: true,
         },
       },
@@ -3489,7 +3489,7 @@ getSourcePreferences() {
         key: TC_PFX + "_jimaku",
         checkBoxPreference: {
           title: "Jimaku 일본어 자막",
-          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다.",
+          summary: "Jimaku에서 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다.",
           value: true,
         },
       },
@@ -3500,14 +3500,14 @@ getSourcePreferences() {
           summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
           value: "",
           dialogTitle: "Gemini API Key",
-          dialogMessage: "API Key를 입력하고 저장하세요.",
+          dialogMessage: "Gemini API Key를 입력하세요.",
         },
       },
       {
         key: "miruro_gemini_mode",
         checkBoxPreference: {
           title: "Gemini 한국어 번역",
-          summary: "외국어 자막을 한국어로 번역합니다.",
+          summary: "자막을 한국어로 번역합니다.",
           value: true,
         },
       },
@@ -3515,7 +3515,7 @@ getSourcePreferences() {
         key: TC_PFX + "_drop_captions",
         checkBoxPreference: {
           title: "번역 시 효과음·노래 줄 제거",
-          summary: "[sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다.",
+          summary: "효과음, 화자 표시, 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 제거합니다.",
           value: true,
         },
       },
@@ -3523,7 +3523,7 @@ getSourcePreferences() {
         key: TC_PFX + "_gemini_prefetch",
         checkBoxPreference: {
           title: "다음 화 미리 번역",
-          summary: "다음 화를 미리 번역합니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+          summary: "다음 화를 미리 번역합니다. Gemini 사용량이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
           value: true,
         },
       },
@@ -3544,14 +3544,14 @@ getSourcePreferences() {
           summary: "서버가 인증을 요구할 때만 입력합니다.",
           value: "",
           dialogTitle: "자막 서버 토큰",
-          dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요.",
+          dialogMessage: "서버에 설정한 토큰을 입력하세요.",
         },
       },
       {
         key: TC_PFX + "_sub_server_save",
         checkBoxPreference: {
           title: "자막을 서버에 저장",
-          summary: "번역한 자막을 서버에 저장하고, 같은 영상을 열 때 서버에서 가져 옵니다. 끄면 서버에서 가져오고 저장하지 않습니다.",
+          summary: "번역한 자막을 서버에 저장하고, 영상을 열 때 서버에서 가져 옵니다. 끄면 서버에서 가져오고 저장하지 않습니다.",
           value: true,
         },
       },
