@@ -1,32 +1,20 @@
 const mangayomiSources = [
     {
         "name": "SOOP",
-        "lang": "it",
+        "lang": "ko",
         "baseUrl": "https://play.sooplive.com",
         "apiUrl": "",
         "iconUrl": "https://res.sooplive.com/favicon.ico",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.1",
+        "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/soop.js",
+        "pkgPath": "anime/src/ko/soop.js",
     },
 ];
 
-// SOOP(구 AfreecaTV) 라이브 방송. sooplive.co.kr과 play.sooplive.co.kr은
-// sooplive.com으로 리다이렉트됨(확인됨). 로그인 없이 사용하는 사이트 공개 API 호출:
-//   목록     GET  api-live.sooplive.com/api/v1/live/broadcast-main-list
-//            selectType=action|cate  orderType=view_cnt|broad_start
-//   검색     GET  sch.sooplive.com/api.php?m=liveSearch
-//   라이브   POST live.sooplive.com/afreeca/player_live_api.php
-//            이어서 broad_stream_assign.html → auth_master_playlist.m3u8?aid=
-//   다시보기 GET  chapi.sooplive.com/api/<id>/vods/review
-//            POST api.m.sooplive.com/station/video/a/view
-// Tizen TV에서는 Cookie, Referer, User-Agent가 제거되지만, 공개 라이브 방송의 목록,
-// 썸네일, 재생목록, 세그먼트는 해당 헤더 없이도 응답함.
-// 19+, 유료, 비밀번호 방송은 열지 않으며 제한을 우회하지 않음.
 const BASE = "https://play.sooplive.com";
 const LIST = "https://api-live.sooplive.com/api/v1/live/broadcast-main-list";
 const SEARCH = "https://sch.sooplive.com/api.php";
@@ -37,8 +25,6 @@ const PER_PAGE = 60;
 const REPLAYS = 24;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-// gs_cdn과 lg_cdn 단독 값은 웹 페이지를 제공하지 않는 호스트를 가리킴.
-// 현재 사이트가 공개 라이브 방송에 반환하는 CDN은 gcp_cdn임.
 const CDN_MAP = { gs_cdn: "gs_cdn_pc_web", lg_cdn: "lg_cdn_pc_web" };
 const CDN_BAD = { gs_cdn: 1, gs_cdn_chromecast: 1, lg_cdn_chromecast: 1, gs_cdn_pc_app: 1, kt_cdn: 1 };
 const CDN_NEXT = ["gcp_cdn", "gs_cdn_pc_web", "lg_cdn_pc_web", "gs_cdn_mobile_web", "lg_cdn_mobile_web", "azure_cdn", "aws_cf"];
@@ -63,7 +49,6 @@ function isGameOrSport(cateNo) {
     return no.length >= 4 && !!DROP_GROUP[no.substring(0, 4)];
 }
 
-// 유지되는 카테고리 중 selectType=cate가 실제로 허용하는 항목만 포함.
 const CATEGORIES = [
     ["", "전체"],
     ["00130000", "토크 / 캠"],
@@ -75,16 +60,9 @@ const CATEGORIES = [
     ["00030002", "음악 스트리밍"],
     ["00740000", "여행"],
     ["00020009", "아트"],
-    ["00270006", "암호화폐"],
     ["00670000", "낚시"],
-    ["00020011", "운세/타로"],
     ["00580000", "동물"],
 ];
-
-// rule34tv.js와 동일한 용어 기준. 이 검사는 비활성화하지 않음.
-// «hololive» 안의 «loli»는 해당하지 않으며 전체 단어 단위로 확인함.
-var CJK_MINOR = /幼女|萝莉|蘿莉|正太|小学生|小學生|中学生|中學生|儿童|兒童|ロリ|ショタ|女子高生|男子高生|幼稚園|園児|保育園/;
-var WORD_MINOR = /\b(lolis?|lolicon|lolita|shotas?|shotacon|underage|toddlers?|infants?|pre-?teens?|jailbait|school\s*girls?|school\s*boys?|schoolchild(?:ren)?|young\s+girls?|young\s+boys?|young\s+child(?:ren)?|little\s+girls?|little\s+boys?|elementary\s+schools?|middle\s+schools?|grade\s+schools?|primary\s+schools?|kids?|kiddy|children|child)\b/i;
 
 function hasMinorMark(text) {
     var raw = String(text || "");
@@ -136,7 +114,6 @@ function qualityLabel(height) {
     if (h >= 2160) return "4K";
     if (h >= 1440) return "1440p";
     if (!h) return "HLS";
-    // 540p는 사이트의 실제 화질이므로 480p로 반올림하지 않음.
     return h + "p";
 }
 
@@ -272,13 +249,10 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    // TV 앱(Tizen)은 Mly를 노출하며, 휴대폰에는 이 이름이 없음.
     onTv() {
         try { return typeof Mly !== "undefined" && !!(Mly && Mly.runtime); } catch (e) { return false; }
     }
 
-    // TV에서는 파트별로 최고 화질(오디오 포함) 항목 하나만 남기고 자동 및 화질
-    // 선택 목록을 두지 않음. 휴대폰에서는 모든 화질을 유지함.
     onlyBest(list) {
         var out = [];
         var seen = {};
@@ -298,8 +272,6 @@ class DefaultExtension extends MProvider {
     }
 
     videoHeaders(referer) {
-        // TV에서는 이 헤더들이 제거됨. 공개 라이브 방송 CDN은 Cookie나 Referer가
-        // 없어도 MPEG-TS 재생목록과 세그먼트를 그대로 응답함.
         return {
             "User-Agent": UA,
             "Referer": referer || (BASE + "/"),
@@ -427,8 +399,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // API 초기 페이지는 대부분 게임과 스포츠이므로 앱의 한 페이지가 채워지거나
-    // 사이트에 더 이상 항목이 없을 때까지 계속 읽어 들임.
     async filteredLive(page, order, cate) {
         var start = ((page || 1) - 1) * PER_PAGE;
         var need = start + PER_PAGE;
@@ -480,7 +450,6 @@ class DefaultExtension extends MProvider {
         if (play) return { id: play[1] };
         var station = /sooplive\.(?:com|co\.kr)\/station\/([A-Za-z0-9_]+)/i.exec(s);
         if (station) return { id: station[1] };
-        // 실제 ID 형태(숫자 또는 밑줄 포함). 일반 단어는 검색어로 처리함.
         if (/^[A-Za-z0-9_]{3,30}$/.test(s) && (/\d/.test(s) || s.indexOf("_") !== -1)) return { maybeId: s };
         return null;
     }
@@ -508,8 +477,6 @@ class DefaultExtension extends MProvider {
         return this.searchLive(text, n, cate, order, target);
     }
 
-    // 인기순과 동일한 제외 기준 적용: 게임과 스포츠를 걸러내고, 남은 항목이
-    // 적으면 검색 결과를 추가로 불러옴.
     async searchLive(text, page, cate, order, target) {
         var start = (page - 1) * PER_PAGE;
         var need = start + PER_PAGE;
