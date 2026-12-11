@@ -405,27 +405,27 @@ class DefaultExtension extends MProvider {
                 summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
                 value: "",
                 dialogTitle: "Gemini Key",
-                dialogMessage: "API 키를 입력하고 저장하세요."
+                dialogMessage: "API Key를 입력하고 저장하세요."
             }
         }, {
             key: GEMINI_MODE_KEY,
             checkBoxPreference: {
                 title: "Gemini 한국어 번역",
-                summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
+                summary: "영어 자막을 Gemini로 한국어로 번역합니다.",
                 value: true
             }
         }, {
             key: TC_PFX + "_drop_captions",
             checkBoxPreference: {
                 title: "번역 시 효과음·노래 줄 제거",
-                summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
+                summary: "[sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다.",
                 value: true
             }
         }, {
             key: GEMINI_PREFETCH_KEY,
             checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
-                summary: "다음 화의 영어 자막을 미리 번역해 저장합니다. Gemini 요청량(429 한도)을 더 쓰며, Gemini 번역과 번역 저장이 켜져 있어야 동작합니다.",
+                summary: "다음 화를 미리 번역합니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
                 value: true
             }
         }, {
@@ -441,7 +441,7 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_server_token",
             editTextPreference: {
                 title: "자막 서버 토큰 (선택)",
-                summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
+                summary: "서버가 인증을 요구할 때만 입력합니다.",
                 value: "",
                 dialogTitle: "번역 서버 토큰",
                 dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요."
@@ -450,7 +450,7 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "자막 서버 저장",
-                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
+                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
                 value: true
             }
         }];
