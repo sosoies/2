@@ -1,6 +1,6 @@
 const mangayomiSources = [
   {
-    name: "Miruro (KR)",
+    name: "Miruro",
     id: 617345893,
     baseUrl: "https://www.miruro.to",
     lang: "ko",
