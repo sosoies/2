@@ -7,14 +7,13 @@ const mangayomiSources = [
     "iconUrl": "https://hentaimama.io/wp-content/themes/dooplay/assets/img/favicon.png?v=3",
     "typeSource": "single",
     "itemType": 1,
-    "version": "0.1.0",
-    "pkgPath": "anime/src/en/hentaimama.js",
+    "version": "1.0.0",
+    "pkgPath": "anime/src/ko/hentaimama.js",
     "isManga": false,
     "isNsfw": true,
     "hasCloudflare": false,
     "isFullData": false,
     "appMinVerReq": "0.5.0",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/hentaimama.js",
     "dateFormat": "",
     "dateFormatLocale": "",
     "additionalParams": "",
@@ -23,12 +22,8 @@ const mangayomiSources = [
   },
 ];
 
-// [display name, url slug] for every genre the site lists on /genres-filter/.
 const GENRES = [["Uncensored", "uncensored"], ["3D", "3d"], ["Action", "action"], ["Adventure", "adventure"], ["Ahegao", "ahegao"], ["Anal", "anal"], ["Animal Girls", "animal-ears"], ["Armpit fetish", "armpit-fetish"], ["BDSM", "bdsm"], ["Blackmail", "blackmail"], ["Blonde", "blonde"], ["Blowjob", "blowjob"], ["Bondage", "bondage"], ["Brainwashed", "brainwashed"], ["Bunny Girl", "bunny-girl"], ["Cat Girl", "cat-girl"], ["Comedy", "comedy"], ["Condom", "condom"], ["Cosplay", "cosplay"], ["Creampie", "creampie"], ["Cross-dressing", "cross-dressing"], ["Cunnilingus", "cunnilingus"], ["Cute & Funny", "cutefunny"], ["Dark Skin", "dark-skin"], ["DeepThroat", "deepthroat"], ["Demi-Human", "demi-human"], ["Demons", "demons"], ["Doctor", "doctor"], ["Domination", "domination"], ["Double Penetration", "double-penatration"], ["Drama", "drama"], ["Dubbed", "dubbed"], ["Ecchi", "ecchi"], ["Elf", "elf"], ["Facesitting", "facesitting"], ["Facial", "facial"], ["Family", "family"], ["Fantasy", "fantasy"], ["Female Doctor", "female-doctor"], ["Female Teacher", "female-teacher"], ["Femdom", "femdom"], ["Filmed", "filmed"], ["Fisting", "fisting"], ["Footjob", "footjob"], ["Furry", "furry"], ["Futanari", "futanari"], ["Gangbang", "gangbang"], ["Gender Bender", "gender-bender"], ["Gyaru", "gyaru"], ["Hand Job", "hand-job"], ["Harem", "harem"], ["Historical", "historical"], ["Horny Slut", "horny-slut"], ["Horror", "horror"], ["Housewife", "housewife"], ["Humiliation", "humiliation"], ["Incest", "incest"], ["Inflation", "inflation"], ["Internal Cumshot", "internal-cumshot"], ["Kiss", "kiss"], ["Lactation", "lactation"], ["Large Breasts", "large-breasts"], ["Magical Girls", "magical-girls"], ["Maid", "maid"], ["Martial Arts", "martial-arts"], ["Masturbation", "masturbation"], ["Megane", "megane"], ["MILF", "milf"], ["Mind Break", "mind-break"], ["Molestation", "molestation"], ["Monsters", "monsters"], ["Nekomimi", "nekomimi"], ["Nipple Fuck", "nipple-fuck"], ["Non-Japanese", "non-japanese"], ["NTR", "ntr"], ["Nuns", "nuns"], ["Nurses", "nurses"], ["Office Ladies", "office-ladies"], ["Orc/Goblin", "orc"], ["Orgy", "orgy"], ["Piercing", "piercing"], ["Police", "police"], ["POV", "pov"], ["Pregnant", "pregnant"], ["Princess", "princess"], ["Public Sex", "public-sex"], ["Rape", "rape"], ["Rim job", "rim-job"], ["Romance", "romance"], ["Scat", "scat"], ["School Girls", "school-girls"], ["Sci-Fi", "sci-fi"], ["Sci-Fi & Fantasy", "sci-fi-fantasy"], ["Shimapan", "shimapan"], ["Short", "short"], ["Shoutacon", "shoutacon"], ["Sleeping", "sleeping"], ["Small Breasts", "small-breasts"], ["Sports", "sports"], ["Squirting", "squirting"], ["Stand Sex", "stand-sex"], ["Step Daughter", "step-daughter"], ["Step Mother", "step-mother"], ["Step Sister", "step-sister"], ["Stocking", "stocking"], ["Strap-on", "strap-on"], ["Succubus", "succubus"], ["Super Power", "super-power"], ["Supernatural", "supernatural"], ["Swimsuit", "swimsuit"], ["Tentacles", "tentacles"], ["Three some", "three-some"], ["Tits Fuck", "tits-fuck"], ["Toys", "toys"], ["Train Molestation", "train-molestation"], ["Trap", "trap"], ["Tsundere", "tsundere"], ["Ugly Bastard", "ugly-bastard"], ["Urination", "urination"], ["Vampire", "vampire"], ["Vanilla", "vanilla"], ["Virgins", "virgins"], ["Watersports", "watersports"], ["Widow", "widow"], ["Womb Tattoo", "womb-tattoo"], ["X-Ray", "x-ray"], ["Yandere/Psychopath", "yandere-psychopath"], ["Yuri", "yuri"]];
 
-// The three "mirrors" the episode page offers, keyed by the option number the
-// site's own get_player_contents call uses. Each one opens an embed page that
-// carries the real stream URL in its JW Player setup.
 const MIRRORS = [
   { opt: 5, key: "mp4", label: "MP4" },
   { opt: 3, key: "hls", label: "HLS" },
@@ -53,8 +48,6 @@ class DefaultExtension extends MProvider {
     };
   }
 
-  // The app calls getHeaders(url) as a method for every cover image, so this
-  // must stay a method, not a getter.
   getHeaders(url) {
     return { "User-Agent": this.ua, "Referer": this.source.baseUrl + "/" };
   }
@@ -93,9 +86,6 @@ class DefaultExtension extends MProvider {
   _strip(s) {
     return this._decodeHtml((s || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
   }
-
-  // ── Lists ───────────────────────────────────────────────────────────────────
-  // Series, genre and search pages all use <article class="series-card">.
 
   parseList(html) {
     var list = [];
@@ -153,8 +143,6 @@ class DefaultExtension extends MProvider {
     return await this.browse(page, pick(1), pick(0), (query || "").trim());
   }
 
-  // ── Detail ──────────────────────────────────────────────────────────────────
-
   async getDetail(url) {
     var html = await this.fetchHtml(url);
 
@@ -181,7 +169,6 @@ class DefaultExtension extends MProvider {
       while ((gm = gr.exec(g[1])) !== null) genre.push(this._decodeHtml(gm[1].trim()));
     }
 
-    // 0 ongoing, 1 completed
     var status = 5;
     if (/dsc-chip is-completed/.test(html)) status = 1;
     else if (/dsc-chip is-airing/.test(html)) status = 0;
@@ -221,14 +208,10 @@ class DefaultExtension extends MProvider {
     };
   }
 
-  // ── Streams ─────────────────────────────────────────────────────────────────
-
   _unescapeJs(s) {
     return (s || "").replace(/\\\//g, "/").replace(/\\u0026/g, "&");
   }
 
-  // Ask the site for one mirror's iframe, open it, and read the JW Player
-  // sources out of it. Returns [{url, label, type}].
   async resolveMirror(postId, mirror, epUrl) {
     var out = [];
     try {
@@ -304,7 +287,6 @@ class DefaultExtension extends MProvider {
           rank: isHls ? 1 : this.qualityRank(f.label),
         });
       }
-      // Within a mirror: preferred quality first, then descending.
       items.sort(function (a, b) {
         var da = a.rank === preferred ? -1 : 0;
         var db = b.rank === preferred ? -1 : 0;
@@ -323,8 +305,6 @@ class DefaultExtension extends MProvider {
     }
     return streams;
   }
-
-  // ── Filters & settings ──────────────────────────────────────────────────────
 
   getFilterList() {
     var opt = function (name, value) { return { type_name: "SelectOption", name: name, value: value }; };
