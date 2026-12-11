@@ -206,17 +206,14 @@ class DefaultExtension extends MProvider {
         return false;
     }
 
-    // Used for cover images only (the app calls it as getHeaders(baseUrl)).
     getHeaders(url) {
         return { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/" };
     }
 
-    // Headers the stream CDN gets. They never include the login cookie.
     streamHeaders() {
         return { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Origin: this.siteUrl };
     }
 
-    // The login cookie goes only to the CHZZK API host.
     apiHeaders() {
         const headers = { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Accept: "application/json" };
         const aut = this.pref("nid_aut"), ses = this.pref("nid_ses");
@@ -280,8 +277,6 @@ class DefaultExtension extends MProvider {
 
     channelLink(id) { return `/channel/${id}`; }
 
-    // ---- browse -----------------------------------------------------------
-
     filterValue(filters, key, fallback) {
         const f = (filters || []).find(x => x && x.type === key);
         const v = f && f.values && f.values[f.state] ? f.values[f.state].value : undefined;
@@ -305,7 +300,6 @@ class DefaultExtension extends MProvider {
         return this.liveList(latestSaved ? latestSort : "LATEST", page);
     }
 
-    // Tries the requested sort first; an API that rejects it falls back to the popular list.
     async fetchLives(sort, cursor) {
         try {
             return await this.api(`/service/v1/lives?size=${PAGE_SIZE}&sortType=${sort}${cursor}`);
@@ -356,7 +350,6 @@ class DefaultExtension extends MProvider {
             .join("");
     }
 
-    // Last resort when the search endpoints find nothing: look for the nickname among the most-watched live streams.
     async scanLives(q) {
         const needle = q.toLowerCase(), found = [];
         let cursor = "";
@@ -456,7 +449,6 @@ class DefaultExtension extends MProvider {
         return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
     }
 
-    // Followed streamers of the logged-in account, with online/offline status labels and sorting.
     async followingList(q, page, notice = "", followSort = "LIVE_FIRST") {
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
         if (!this.pref("nid_aut") || !this.pref("nid_ses"))
@@ -510,8 +502,6 @@ class DefaultExtension extends MProvider {
         return { list: slice, hasNextPage: all.length > start + PAGE_SIZE };
     }
 
-    // ---- detail -----------------------------------------------------------
-
     async getDetail(url) {
         const id = (/^\/channel\/([0-9a-f]{32})$/.exec(String(url || "")) || [])[1];
         if (!id) throw new Error("Bad channel URL.");
@@ -531,7 +521,7 @@ class DefaultExtension extends MProvider {
                 content = await this.vodPage(id, p, sort);
             } catch (e) {
                 if (p === 0) throw e;
-                break; // keep what we already have
+                break;
             }
             const rows = (content && content.data) || [];
             totalPages = Number(content && content.totalPages) || 1;
@@ -591,9 +581,7 @@ class DefaultExtension extends MProvider {
             return this.api(path("LATEST"));
         }
     }
-
-    // ---- playback ---------------------------------------------------------
-
+    
     async getVideoList(url) {
         url = String(url || "");
         const liveId = (/^\/live\/([0-9a-f]{32})$/.exec(url) || [])[1];
@@ -629,7 +617,6 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
-    // Splits a master playlist into per-resolution entries. Failure only means "auto" stays the sole choice.
     async hlsVariants(master, headers) {
         try {
             const text = await this.getText(master, headers);
@@ -657,7 +644,6 @@ class DefaultExtension extends MProvider {
         const headers = this.streamHeaders();
         const xml = String(await this.getText(mpdUrl, { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/", Accept: "application/dash+xml" }));
 
-        // Progressive MP4 representations play directly; anything else falls back to the DASH manifest.
         const byHeight = new Map();
         for (const rep of xml.match(/<Representation\b[\s\S]*?<\/Representation>/gi) || []) {
             const open = /<Representation\b[^>]*>/i.exec(rep)[0];
