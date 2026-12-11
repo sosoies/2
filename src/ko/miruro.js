@@ -3464,7 +3464,7 @@ getSourcePreferences() {
       {
         key: TC_PFX + "_extra_blogs",
         checkBoxPreference: {
-          title: "Kairan·Csora 검색",
+          title: "Kairan·Csora 자막",
           summary: "애니시아와 Kairan·Csora를 동시에 찾아서, 먼저 찾는 쪽을 사용합니다.",
           value: true,
         },
