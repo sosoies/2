@@ -1042,7 +1042,7 @@ async bunkrVideo(page) {
             key: this.addKey(),
             editTextPreference: {
                 title: "➕ 링크 저장",
-                summary: "Gofile 또는 Bunkr 링크를 입력하세요.",
+                summary: "Gofile 또는 Bunkr 링크를 입력하고, 원할 경우 | 뒤에 이름을 적으세요(예: 링크 | 이름).",
                 value: "",
                 dialogTitle: "링크 저장",
                 dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 세로 막대(|)와 항목 이름(선택)을 입력하세요. 예: https://gofile.io/d/XXXX | 내 비디오",
@@ -1081,4 +1081,4 @@ async bunkrVideo(page) {
         }
         return prefs;
     }
-}
+                }
