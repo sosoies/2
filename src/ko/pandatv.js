@@ -4,14 +4,14 @@ const mangayomiSources = [
         "lang": "ko",
         "baseUrl": "https://www.pandalive.co.kr",
         "apiUrl": "https://api.pandalive.co.kr",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=pandalive.co.kr",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://www.pandalive.co.kr",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
         "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/pandatv.js",
+        "pkgPath": "anime/src/ko/pandatv.js",
     },
 ];
 
