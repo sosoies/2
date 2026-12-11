@@ -231,8 +231,8 @@ class DefaultExtension extends MProvider {
             {
                 key: "show_adult",
                 checkBoxPreference: {
-                    title: "19+ 방송·영상 표시",
-                    summary: "목록에 연령 제한 항목을 포함합니다 (재생에는 로그인 쿠키가 필요). 기본: 꺼짐",
+                    title: "19+ 방송 표시",
+                    summary: "목록에 연령 제한 항목을 포함합니다. 재생에는 로그인 쿠키가 필요합니다.,
                     value: false
                 }
             },
@@ -240,7 +240,7 @@ class DefaultExtension extends MProvider {
                 key: "nid_aut",
                 editTextPreference: {
                     title: "NID_AUT 쿠키",
-                    summary: "연령 제한 콘텐츠 재생용",
+                    summary: "19+ 콘텐츠용",
                     value: "", dialogTitle: "NID_AUT", dialogMessage: "F12 > Application > Cookies > NID_AUT 값을 넣으세요,"
                 }
             },
@@ -248,7 +248,7 @@ class DefaultExtension extends MProvider {
                 key: "nid_ses",
                 editTextPreference: {
                     title: "NID_SES 쿠키",
-                    summary: "NID_AUT와 함께 입력해야 합니다.",
+                    summary: "NID_AUT와 함께 입력합니다.",
                     value: "", dialogTitle: "NID_SES", dialogMessage: "F12 > Application > Cookies > NID_SES 값을 넣으세요"
                 }
             }
