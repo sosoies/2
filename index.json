@@ -123,7 +123,27 @@
     "additionalParams": "{\"media\":\"NOVEL\"}",
     "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/marumaru.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://marumaru112.com"
-  },  
+  }, 
+  {
+    "itemType": 0,
+    "isManga": true,
+    "typeSource": "single",
+    "sourceCodeLanguage": 1,
+    "appMinVerReq": "0.5.0",
+    "hasCloudflare": false,
+    "isFullData": false,
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "id": 12931891,
+    "name": "Manga24",
+    "lang": "ko",
+    "baseUrl": "https://ko.manga24.net",
+    "version": "1.0.0",
+    "isNsfw": true,
+    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/manga24.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://ko.manga24.net",
+    "apiUrl": ""
+  },
   {
     "itemType": 0,
     "isManga": true,
