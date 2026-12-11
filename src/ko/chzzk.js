@@ -92,6 +92,11 @@ function compareKoreanName(a, b) {
     return String(a || "").localeCompare(String(b || ""), "ko", { sensitivity: "base", numeric: true });
 }
 
+function formatAdultTitle(title, isAdult) {
+    const clean = String(title || "").trim();
+    return isAdult ? `[19+] ${clean}` : clean;
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -194,17 +199,7 @@ class DefaultExtension extends MProvider {
 
     get apiUrl() { return (this.source.apiUrl || "https://api.chzzk.naver.com").replace(/\/+$/, ""); }
 
-    get showAdult() {
-        try {
-            const sp = new SharedPreferences();
-            if (typeof sp.get === "function") {
-                const v = sp.get("show_adult");
-                if (v === true || String(v) === "true") return true;
-            }
-            if (typeof sp.getBool === "function") return !!sp.getBool("show_adult", false);
-        } catch {}
-        return false;
-    }
+    get showAdult() { return true; }
 
     getHeaders(url) {
         return { "User-Agent": USER_AGENT, Referer: this.siteUrl + "/" };
@@ -228,14 +223,6 @@ class DefaultExtension extends MProvider {
 
     getSourcePreferences() {
         return [
-            {
-                key: "show_adult",
-                checkBoxPreference: {
-                    title: "19+ 방송 표시",
-                    summary: "목록에 연령 제한 항목을 포함합니다. 재생에는 로그인 쿠키가 필요합니다.",
-                    value: false
-                }
-            },
             {
                 key: "nid_aut",
                 editTextPreference: {
@@ -370,9 +357,10 @@ class DefaultExtension extends MProvider {
     liveCard(row, live = row) {
         const channel = row && row.channel;
         if (!channel || !/^[0-9a-f]{32}$/.test(channel.channelId || "")) return null;
-        if (live && live.adult && !this.showAdult) return null;
+        const isAdult = !!(live && live.adult);
+        const baseName = String(channel.channelName || "").trim() || channel.channelId;
         return {
-            name: String(channel.channelName || "").trim() || channel.channelId,
+            name: formatAdultTitle(baseName, isAdult),
             link: this.channelLink(channel.channelId),
             imageUrl: coverUrl(live && live.liveImageUrl) || coverUrl(channel.channelImageUrl)
         };
@@ -526,7 +514,6 @@ class DefaultExtension extends MProvider {
             const rows = (content && content.data) || [];
             totalPages = Number(content && content.totalPages) || 1;
             for (const row of rows) {
-                if (row.adult && !this.showAdult) continue;
                 if (row.videoNo === undefined || row.videoNo === null) continue;
                 videos.push(row);
             }
@@ -537,8 +524,9 @@ class DefaultExtension extends MProvider {
         let number = videos.length + (isLive ? 1 : 0);
         const chapters = [];
         if (isLive) {
+            const liveTitle = formatAdultTitle(live.liveTitle || "생방송", !!live.adult);
             chapters.push({
-                name: `${number--} - [LIVE] ${String(live.liveTitle || "생방송").trim()}`,
+                name: `${number--} - [LIVE] ${liveTitle}`,
                 url: `/live/${id}`,
                 dateUpload: String(Date.now()),
                 scanlator: "생방송",
@@ -547,8 +535,9 @@ class DefaultExtension extends MProvider {
         }
         for (const v of videos) {
             const stamp = Number(v.publishDateAt);
+            const cleanTitle = String(v.videoTitle || "제목 없음").replace(/\s+/g, " ").trim();
             chapters.push({
-                name: `${number--} - ${String(v.videoTitle || "제목 없음").replace(/\s+/g, " ").trim()}`,
+                name: `${number--} - ${formatAdultTitle(cleanTitle, !!v.adult)}`,
                 url: `/video/${v.videoNo}`,
                 dateUpload: Number.isFinite(stamp) && stamp > 0 ? String(stamp) : null,
                 scanlator: v.videoType === "REPLAY" ? "다시보기" : (v.videoType === "UPLOAD" ? "업로드" : null),
