@@ -3457,7 +3457,7 @@ getSourcePreferences() {
         key: "miruro_anissia_mode",
         checkBoxPreference: {
           title: "애니시아 자막",
-          summary: "애니시아에서 자막을 찾습니다. 찾으면 Gemini 번역은 실행하지 않으며, 못 찾았을 때 진단 자막을 목록 맨 끝에 표시합니다. 끄면 제작자 블로그는 건너뛰고, 아래 Kairan/Csora 설정이 켜져 있으면 그 블로그만 확인합니다.",
+          summary: "애니시아에서 자막을 찾습니다. 못 찾았을 때 진단 자막을 목록 맨 끝에 표시합니다.",
           value: true,
     },
   },
@@ -3481,7 +3481,7 @@ getSourcePreferences() {
         key: TC_PFX + "_ass_signs",
         checkBoxPreference: {
           title: "ASS 자막의 간판·노래 줄 제외",
-          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
+          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다.",
           value: true,
         },
       },
@@ -3489,15 +3489,15 @@ getSourcePreferences() {
         key: TC_PFX + "_jimaku",
         checkBoxPreference: {
           title: "Jimaku 일본어 자막",
-          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
+          summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다.",
           value: true,
         },
       },
       {
         key: "miruro_gemini_api_key",
         editTextPreference: {
-          title: "Gemini API Key (한국어 자막 번역)",
-          summary: "Google AI Studio에서 발급한 키를 입력하면 자막을 한국어로 번역한 트랙이 추가됩니다. 비워두면 번역하지 않습니다.",
+          title: "Gemini API Key",
+          summary: "Google AI Studio에서 발급한 키를 입력하면 자막을 한국어로 번역합니다.",
           value: "",
           dialogTitle: "Gemini API Key",
           dialogMessage: "API Key를 입력하고 저장하세요.",
@@ -3507,7 +3507,7 @@ getSourcePreferences() {
         key: "miruro_gemini_mode",
         checkBoxPreference: {
           title: "Gemini 한국어 번역",
-          summary: "Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
+          summary: "Gemini로 자막을 한국어로 번역합니다.",
           value: true,
         },
       },
@@ -3515,15 +3515,15 @@ getSourcePreferences() {
         key: TC_PFX + "_drop_captions",
         checkBoxPreference: {
           title: "번역 시 효과음·노래 줄 제거",
-          summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
+          summary: "[sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다.",
           value: true,
         },
       },
       {
         key: TC_PFX + "_gemini_prefetch",
         checkBoxPreference: {
-          title: "다음 화 자막 미리 번역",
-          summary: "다음 화의 자막을 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+          title: "다음 화 미리 번역",
+          summary: "다음 화를 미리 번역합니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
           value: true,
         },
       },
@@ -3531,17 +3531,17 @@ getSourcePreferences() {
         key: TC_PFX + "_sub_server",
         editTextPreference: {
           title: "자막 서버 주소",
-          summary: "자막 저장을 사용할 서버 주소입니다.",
+          summary: "자막 저장할 서버 주소입니다.",
           value: "",
           dialogTitle: "자막 서버 주소",
-          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다.",
+          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요",
         },
       },
       {
         key: TC_PFX + "_sub_server_token",
         editTextPreference: {
           title: "자막 서버 토큰 (선택)",
-          summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
+          summary: "서버가 인증을 요구할 때만 입력합니다.",
           value: "",
           dialogTitle: "자막 서버 토큰",
           dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요.",
