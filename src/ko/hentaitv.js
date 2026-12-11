@@ -263,6 +263,17 @@ GENRES = [
         return void 0 !== s ? s : new RegExp(`<template[^>]*\\bid="${t}"[^>]*>\\s*<p>([^<]*)</p>`).exec(e)?.[1] || ""
     };
 
+// ── 설정 값 판별 헬퍼 (체크박스 true/false 및 기존 "on"/"off" 문자열 호환) ────────
+function _isPrefOff(v) {
+    return v === false || v === "false" || v === 0 || String(v ?? "").toLowerCase() === "off";
+}
+function _isPrefOn(v, defaultOn = true) {
+    if (v === undefined || v === null || v === "") return defaultOn;
+    if (v === true || v === "true" || v === 1 || String(v).toLowerCase() === "on") return true;
+    if (_isPrefOff(v)) return false;
+    return defaultOn;
+}
+
 // ── 번역 서버 저장 (앱 안 영구 저장은 없음) ───────────────────────────────────
 // 번역한 자막을 서버에 올리고, 같은 자막을 다시 열면 서버에서 받아 온다. 앱 설정 저장소에는 아무것도 저장하지 않는다.
 // 서버 주소·토큰·켜기/끄기는 확장 설정에서 바꾼다. 설정의 주소 입력칸에는 아래 기본 주소가 미리 들어 있다. 키는 원문 자막 내용의 해시.
@@ -288,7 +299,8 @@ function _tcHash(str) {
 
 function _srvConf(ext) {
   try {
-    if (String(ext.getPreference(TC_PFX + "_server_mode") || "") === "off") return null;
+    const modeVal = ext.getPreference(TC_PFX + "_server_mode");
+    if (!_isPrefOn(modeVal, true)) return null;
     var u = String(ext.getPreference(TC_PFX + "_server_url") || "").trim() || SUB_SERVER_DEFAULT;
     u = u.replace(/\/+$/, "");
     if (!/^https?:\/\/[^\s\/]+/i.test(u)) return null;
@@ -388,12 +400,10 @@ class DefaultExtension extends MProvider {
     baseSourcePreferences() {
         return [{
             key: GEMINI_MODE_KEY,
-            listPreference: {
+            checkBoxPreference: {
                 title: "Gemini 한국어 번역",
                 summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
-                valueIndex: 0,
-                entries: ["사용 (기본)", "사용 안 함"],
-                entryValues: ["on", "off"]
+                value: true
             }
         }, {
             key: GEMINI_PREF_KEY,
@@ -406,36 +416,30 @@ class DefaultExtension extends MProvider {
             }
         }, {
             key: GEMINI_PREFETCH_KEY,
-            listPreference: {
+            checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
                 summary: "영상을 열고 나면 뒤에서 다음 화의 영어 자막을 미리 번역해 저장합니다. Gemini 요청량(429 한도)을 더 쓰며, 다음 화를 안 보면 낭비됩니다. Gemini 번역과 번역 저장이 켜져 있어야 동작합니다.",
-                valueIndex: 0,
-                entries: ["사용 (기본)", "사용 안 함"],
-                entryValues: ["on", "off"]
+                value: true
             }
         }, {
             key: TC_PFX + "_drop_captions",
-            listPreference: {
+            checkBoxPreference: {
                 title: "자막 번역 시 효과음·노래 줄 제거",
                 summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
-                valueIndex: 0,
-                entries: ["제거 (기본)", "그대로 번역"],
-                entryValues: ["on", "off"]
+                value: true
             }
         }, {
             key: TC_PFX + "_server_mode",
-            listPreference: {
+            checkBoxPreference: {
                 title: "번역 서버 저장",
                 summary: "번역한 자막을 서버에 올리고, 같은 자막을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
-                valueIndex: 0,
-                entries: ["사용 (기본)", "사용 안 함"],
-                entryValues: ["on", "off"]
+                value: true
             }
         }, {
             key: TC_PFX + "_server_url",
             editTextPreference: {
                 title: "번역 서버 주소",
-                summary: "번역 저장에 사용할 서버 주소입니다. 서버를 끄려면 위 항목을 '사용 안 함'으로 바꾸세요.",
+                summary: "번역 저장에 사용할 서버 주소입니다. 서버를 끄려면 위 토글을 끄세요.",
                 value: SUB_SERVER_DEFAULT,
                 dialogTitle: "번역 서버 주소",
                 dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요."
@@ -453,17 +457,17 @@ class DefaultExtension extends MProvider {
     }
 
     dropCaptionsEnabled() {
-        try { return String(this.getPreference(TC_PFX + "_drop_captions") || "") !== "off"; } catch (e) { return true; }
+        try { return _isPrefOn(this.getPreference(TC_PFX + "_drop_captions"), true); } catch (e) { return true; }
     }
 
     // Gemini 번역 켜기/끄기 (기본: 켬)
     geminiEnabled() {
-        let v = "";
-        try { v = String(getPreferenceValue(this.source.id, GEMINI_MODE_KEY) || ""); } catch (e) {}
-        if (!v) {
-            try { v = String(new SharedPreferences().get(GEMINI_MODE_KEY) || ""); } catch (e) {}
+        let v;
+        try { v = getPreferenceValue(this.source.id, GEMINI_MODE_KEY); } catch (e) {}
+        if (v === undefined || v === null || v === "") {
+            try { v = new SharedPreferences().get(GEMINI_MODE_KEY); } catch (e) {}
         }
-        return v !== "off";
+        return _isPrefOn(v, true);
     }
 
     // Mangayomi에 저장된 API 키 읽기
@@ -577,35 +581,35 @@ class DefaultExtension extends MProvider {
     }
 
     // 자막 텍스트 묶음 번역 (일시 오류/개수 불일치 시 최대 3회 시도)
-      // 묶음이 실패하면(줄 수 불일치, 번역 거부 등) 반으로 나눠 다시 요청해 정상인 줄은 살리고, 끝까지 실패하는 한 줄만 영어로 남긴다.
-  // 429(한도)와 키 오류는 나누지 않고 그대로 올려 보낸다. 나눠서 보내는 추가 요청은 한 번 열 때 st.extra 회까지만 쓴다.
-  async translateWithSplit(batch, start, apiKey, cache, st, depth, url) {
-    try {
-      const out = await this.translateBatch(batch, apiKey, depth === 0 ? 3 : (batch.length === 1 ? 2 : 1));
-      for (let j = 0; j < batch.length; j++) {
-        const tr = String(out[j] || "").trim();
-        if (tr) cache[start + j] = tr;
-      }
-    } catch (e) {
-      const msg = String((e && e.message) || e);
-      if (!e || !e.content || e.fatal || /HTTP 429|quota|rate.?limit/i.test(msg)) throw e;
-      st.lastError = e;
-      if (batch.length === 1) {
-        cache[start] = batch[0];   // 거부된 줄은 영어 그대로 두고 다시 요청하지 않는다
-        const r = _subRejected[url] || (_subRejected[url] = { n: 0, reason: "" });
-        r.n++;
-        r.reason = msg.replace(/^Gemini 번역 결과가 비어 있습니다: /, "").slice(0, 40);
-        return;
-      }
-      const mid = Math.ceil(batch.length / 2);
-      const halves = [[batch.slice(0, mid), start], [batch.slice(mid), start + mid]];
-      for (let h = 0; h < halves.length; h++) {
-        if (st.extra <= 0) return;
-        st.extra--;
-        await this.translateWithSplit(halves[h][0], halves[h][1], apiKey, cache, st, depth + 1, url);
-      }
+    // 묶음이 실패하면(줄 수 불일치, 번역 거부 등) 반으로 나눠 다시 요청해 정상인 줄은 살리고, 끝까지 실패하는 한 줄만 영어로 남긴다.
+    // 429(한도)와 키 오류는 나누지 않고 그대로 올려 보낸다. 나눠서 보내는 추가 요청은 한 번 열 때 st.extra 회까지만 쓴다.
+    async translateWithSplit(batch, start, apiKey, cache, st, depth, url) {
+        try {
+            const out = await this.translateBatch(batch, apiKey, depth === 0 ? 3 : (batch.length === 1 ? 2 : 1));
+            for (let j = 0; j < batch.length; j++) {
+                const tr = String(out[j] || "").trim();
+                if (tr) cache[start + j] = tr;
+            }
+        } catch (e) {
+            const msg = String((e && e.message) || e);
+            if (!e || !e.content || e.fatal || /HTTP 429|quota|rate.?limit/i.test(msg)) throw e;
+            st.lastError = e;
+            if (batch.length === 1) {
+                cache[start] = batch[0];   // 거부된 줄은 영어 그대로 두고 다시 요청하지 않는다
+                const r = _subRejected[url] || (_subRejected[url] = { n: 0, reason: "" });
+                r.n++;
+                r.reason = msg.replace(/^Gemini 번역 결과가 비어 있습니다: /, "").slice(0, 40);
+                return;
+            }
+            const mid = Math.ceil(batch.length / 2);
+            const halves = [[batch.slice(0, mid), start], [batch.slice(mid), start + mid]];
+            for (let h = 0; h < halves.length; h++) {
+                if (st.extra <= 0) return;
+                st.extra--;
+                await this.translateWithSplit(halves[h][0], halves[h][1], apiKey, cache, st, depth + 1, url);
+            }
+        }
     }
-  }
 
     // Gemini 응답에서 줄 번호(i)가 붙은 번역을 순서대로 꺼낸다. 빠진 줄은 빈 문자열로 둔다.
     parseIndexedTranslations(responseText, n) {
@@ -1241,9 +1245,9 @@ class DefaultExtension extends MProvider {
     //  - 현재 화 번역이 아직 돌고 있으면 끝난 뒤에 시작하고, 429 쉬는 중이면 하지 않는다.
     //  - 번역은 기존 방식대로 뒤에서 이어지고, 완료되면 저장소에 남아 다음 화를 열 때 바로 쓰인다.
     prefetchNextGemini(curObj) {
-        let on = "";
-        try { on = String(this.getPreference(GEMINI_PREFETCH_KEY) || ""); } catch (e) { on = ""; }
-        if (on === "off" || !this.geminiEnabled()) return;
+        let pfOn = true;
+        try { pfOn = _isPrefOn(this.getPreference(GEMINI_PREFETCH_KEY), true); } catch (e) { pfOn = true; }
+        if (!pfOn || !this.geminiEnabled()) return;
         const apiKey = this.getGeminiApiKey();
         const slug = curObj && curObj.titleSlug ? String(curObj.titleSlug) : "";
         const ep = Number(curObj && curObj.ep);
