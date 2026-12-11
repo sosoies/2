@@ -50,7 +50,7 @@ var GEMINI_HARD_CAP_MS = 28000; // 이 시간이 지나면 번역을 중단하�
 var GEMINI_BG_MS = 240000;       // 앱에 응답한 뒤에도 뒤에서 번역을 이어가는 최대 시간
 // ── 효과음·노래 줄 제거 (번역 전에 영어 자막에서 뺀다) ─────────────────────────
 // 지우는 것: 괄호 효과음 라벨 [sighs] (laughs), 대문자 화자 표시 SAKURA:, 신음·비명만 있는 줄, ♪ 가 붙은 노래 줄, 글자가 없는 줄
-var _VOCAL_RE = /^(?:a+h+|aa+h*|u+g*h+|uh+|u+n+|h+m+|m{2,}|n{2,}g*h*|(?:h[aeio]){2,}h*|ha{2,}h*|h+a+h+|k+h+|g+h+|ngh+|o{2,}h*|oo+h+|oh{2,}|hn+|a+n+)$/i;
+var _VOCAL_RE = /^(?:a+h+|aa+h*|u+g*h+|uh+|u+n+|h+m+|m{2,}|n{2,}g*h*|(?:h[aeio]){2,}h*|ha{2,}h+|h+a+h+|k+h+|g+h+|ngh+|o{2,}h*|oo+h+|oh{2,}|hn+|a+n+)$/i;
 // 효과음·화자 표시 중 문장 속 설명 괄호는 건드리지 않도록, 괄호 라벨은 줄의 맨 앞/맨 끝에 있을 때만 지운다.
 var _NOT_SPEAKER = /^(?:NOTE|WARNING|CAUTION|ATTENTION|TIME|TITLE|SIGN|TEXT|NEXT|EPISODE|TL|TN|PS)$/;
 function _dropCaptionLines(text) {
@@ -79,6 +79,21 @@ function _dropCaptionLines(text) {
   }
   return out.join("\n");
 }
+
+function _prefBool(ext, key, defaultVal) {
+  try {
+    var v = ext.getPreference(key);
+    if (v === undefined || v === null || String(v) === "") return defaultVal;
+    if (typeof v === "boolean") return v;
+    var s = String(v).toLowerCase();
+    if (s === "true" || s === "on" || s === "1") return true;
+    if (s === "false" || s === "off" || s === "0") return false;
+    return defaultVal;
+  } catch (e) {
+    return defaultVal;
+  }
+}
+
 var _geminiCoolDaily = false;    // 쉬는 이유가 "하루 사용량 소진"인지
 var _geminiCfgOk = 0;             // 모델이 받아 준 요청 설정 번호 (0: 생각 수준 낮춤 + 응답 형식 지정, 2: 가장 단순)
 var GEMINI_SYSTEM_PROMPT = [
@@ -605,6 +620,7 @@ function _responseFilename(res, url) {
 }
 
 async function _anJson(S, path) {
+
   const res = await _anGet(S, ANISSIA_API + path, "");
   const v = JSON.parse(_decodeText(res.body).text);
   if (v && v.code && v.code !== "ok") throw new Error("애니시아 API 오류: " + v.code);
@@ -648,7 +664,7 @@ function _ksSim(a, b) {
 }
 
 
-// ── 한국어 검색어 → 영어/로마자 제목 (ReAnime 검색은 한국어 제목을 모름) ──────────────
+// ── 한국어 검색어 → 영어/로마자 제목 (Miruro 검색은 한국어 제목을 모름) ──────────────
 // 애니시아(한국어 제목 ↔ 일본어 원제) → AniList(일본어 원제 → 영어/로마자).
 var _koAliasCache = {};
 
@@ -1785,7 +1801,7 @@ var _NOT_LN_RX_SPACE = new RegExp("[^" + _LN + "\\s]", "g");
 // 전체 흐름: AniList → 애니시아 작품 → 제작자 → 블로그 글 → 자막 파일 → WebVTT
 // Kairan/Csora 블로그 검색 사용 여부 (설정 <접두어>_extra_blogs, 기본 켬)
 function _extraBlogsOn(ext) {
-  try { return String(ext.getPreference(TC_PFX + "_extra_blogs") || "") !== "off"; } catch (e) { return true; }
+  return _prefBool(ext, TC_PFX + "_extra_blogs", true);
 }
 
 async function _anissiaRun(ext, anilistId, ep, logs, skipCreators) {
@@ -1977,9 +1993,8 @@ function _srvConf(ext) {
 
 // 번역을 서버에 올릴지 (설정, 기본 켬). 끄면 서버에서 받아 오기만 한다.
 function _srvSaveOn(ext) {
-  try { return String(ext.getPreference(TC_PFX + "_sub_server_save") || "") !== "off"; } catch (e) { return true; }
+  return _prefBool(ext, TC_PFX + "_sub_server_save", true);
 }
-
 function _srvHeaders(conf) {
   var h = { "Content-Type": "application/json", "Accept": "application/json" };
   if (conf.token) h["Authorization"] = "Bearer " + conf.token;
@@ -2017,7 +2032,7 @@ var _jimakuCand = {};                                          // "id|화" -> { 
 var _jimakuRes = {};                                           // "id|화|영어자막" -> { at, p, ok }  확인이 끝난 일본어 자막
 
 function _jimakuOn(ext) {
-  try { return String(ext.getPreference(TC_PFX + "_jimaku") || "") !== "off"; } catch (e) { return true; }
+  return _prefBool(ext, TC_PFX + "_jimaku", true);
 }
 function _jimakuHeaders(ext, ref) {
   return { "User-Agent": ext.ua, "Referer": ref || (JIMAKU_WEB + "/"), "Accept": "text/html,application/xhtml+xml,*/*" };
@@ -2612,9 +2627,11 @@ class DefaultExtension extends MProvider {
   }
 
   geminiEnabled() {
-    let v = "";
-    try { v = String(this.getPreference("miruro_gemini_mode") || ""); } catch (e) { v = ""; }
-    return v !== "off";
+    return _prefBool(this, "miruro_gemini_mode", true);
+  }
+
+  dropCaptionsEnabled() {
+    return _prefBool(this, TC_PFX + "_drop_captions", true);
   }
 
   koreanSubtitles(subs) {
@@ -2691,15 +2708,14 @@ class DefaultExtension extends MProvider {
   }
 
   // ASS → 글자 자막 변환 시 간판·노래·크레딧 줄을 뺄지 (설정, 기본 제외)
-  assSignsDrop() {
-    try { return String(this.getPreference(TC_PFX + "_ass_signs") || "") !== "keep"; } catch (e) { return true; }
-  }
+assSignsDrop() {
+  return _prefBool(this, TC_PFX + "_ass_signs", true);
+}
 
   // ASS 원본 트랙을 함께 넘길지 (설정, 기본 끔)
-  assNativeOn() {
-    try { return String(this.getPreference(TC_PFX + "_ass_native") || "") === "on"; } catch (e) { return false; }
-  }
-
+assNativeOn() {
+  return _prefBool(this, TC_PFX + "_ass_native", true);
+}
   parseAss(source) {
     const lines = source.split("\n");
     let order = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"];
@@ -3136,7 +3152,7 @@ class DefaultExtension extends MProvider {
         out.push(Object.assign({}, st, { subtitles: this.orderSubs(assTrack ? [assTrack, anissiaTrack] : [anissiaTrack], ko, rest) }));
         continue;
       }
-      // 2순위: ReAnime 스트림이 제공하는 한국어 (Gemini 번역 불필요)
+      // 2순위: Miruro 스트림이 제공하는 한국어 (Gemini 번역 불필요)
       if (ko.length > 0) {
         out.push(Object.assign({}, st, { subtitles: ko.concat(rest, debugTracks) }));
         continue;
@@ -3196,9 +3212,7 @@ class DefaultExtension extends MProvider {
   //  - 현재 화 번역이 아직 돌고 있으면 끝난 뒤에 시작하고, 429 쉬는 중이면 하지 않는다.
   //  - 번역은 기존 방식대로 뒤에서 이어지고, 저장(앱/서버)되어 다음 화를 열 때 바로 쓰인다.
   async prefetchNextGemini(nextKey, nextRes) {
-    let on = "";
-    try { on = String(this.getPreference(TC_PFX + "_gemini_prefetch") || ""); } catch (e) { on = ""; }
-    if (on === "off" || !this.geminiEnabled()) return;
+    if (!_prefBool(this, TC_PFX + "_gemini_prefetch", true) || !this.geminiEnabled()) return;
     if (!nextRes || nextRes.track) return;                      // 검색 실패(불확실)거나 한국어 자막이 있으면 번역하지 않음
     const apiKey = this.getGeminiApiKey();
     if (!apiKey) return;
@@ -3453,42 +3467,34 @@ getSourcePreferences() {
       },
       {
         key: TC_PFX + "_extra_blogs",
-        listPreference: {
+        checkBoxPreference: {
           title: "Kairan / Csora 블로그 검색",
           summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
         key: TC_PFX + "_ass_native",
-        listPreference: {
+        checkBoxPreference: {
           title: "ASS 원본 트랙 추가",
           summary: "ASS로 받은 자막을 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
         key: TC_PFX + "_ass_signs",
-        listPreference: {
-          title: "ASS 자막의 간판·노래 줄",
+        checkBoxPreference: {
+          title: "ASS 자막의 간판·노래 줄 제외",
           summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
-          valueIndex: 0,
-          entries: ["제외", "포함"],
-          entryValues: ["drop", "keep"],
+          value: true,
         },
       },
       {
         key: TC_PFX + "_jimaku",
-        listPreference: {
+        checkBoxPreference: {
           title: "Jimaku 일본어 자막",
           summary: "Jimaku에 일본어 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
@@ -3503,32 +3509,26 @@ getSourcePreferences() {
       },
       {
         key: "miruro_gemini_mode",
-        listPreference: {
+        checkBoxPreference: {
           title: "Gemini 한국어 번역",
           summary: "Gemini로 한국어 번역 트랙을 만듭니다. API 키가 있어야 동작하며, 끄면 번역 요청을 보내지 않습니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
         key: TC_PFX + "_drop_captions",
-        listPreference: {
+        checkBoxPreference: {
           title: "번역 시 효과음·노래 줄 제거",
           summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
-          valueIndex: 0,
-          entries: ["제거", "그대로 번역"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
         key: TC_PFX + "_gemini_prefetch",
-        listPreference: {
+        checkBoxPreference: {
           title: "다음 화 자막 미리 번역",
           summary: "다음 화의 자막을 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          value: true,
         },
       },
       {
@@ -3553,12 +3553,10 @@ getSourcePreferences() {
       },
       {
         key: TC_PFX + "_sub_server_save",
-        listPreference: {
+        checkBoxPreference: {
           title: "자막을 서버에 저장",
-          summary: "번역한 사작을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
-          valueIndex: 0,
-          entries: ["사용", "사용 안 함"],
-          entryValues: ["on", "off"],
+          summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다.",
+          value: true,
         },
       },
     ];
