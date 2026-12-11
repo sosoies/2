@@ -1023,19 +1023,19 @@ class DefaultExtension extends MProvider {
         var prefs = [{
             key: this.addKey(),
             editTextPreference: {
-                title: "➕ 링크 저장",
-                summary: "Gofile 또는 Bunkr 링크를 입력하세요.",
+                title: "➕ 주소 저장",
+                summary: "Gofile 또는 Bunkr 주소를 입력하세요.",
                 value: "",
-                dialogTitle: "링크 저장",
-                dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 (|)와 이름을 입력하세요. 예: https://gofile.io/d/XXXX | 비디오",
+                dialogTitle: "주소 저장",
+                dialogMessage: "Gofile 또는 Bunkr의 주소, (|)와 이름을 입력하세요. 예: https://gofile.io/d/XXXX | 비디오",
             },
         }];
         var view = links.slice().reverse();
         prefs.push({
             key: this.removeKey(links),
             multiSelectListPreference: {
-                title: "➖ 링크 제거",
-                summary: "제거할 링크를 선택하고 확인을 누르세요.",
+                title: "➖ 주소 제거",
+                summary: "주소를 선택하고 확인을 누르세요.",
                 entries: view.map(function (l) { return l.name || niceOf(l.code); }),
                 entryValues: view.map(function (l) { return l.code; }),
                 values: [],
