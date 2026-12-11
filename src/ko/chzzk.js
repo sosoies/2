@@ -254,7 +254,7 @@ class DefaultExtension extends MProvider {
                 editTextPreference: {
                     title: "NID_AUT 쿠키",
                     summary: "연령 제한 콘텐츠 재생용",
-                    value: "", dialogTitle: "NID_AUT", dialogMessage: "F12 > Application > Cookies > NID_AUT 값을 넣으세요,"
+                    value: "", dialogTitle: "NID_AUT", dialogMessage: "F12 > Application > Cookies > NID_AUT 값을 넣으세요."
                 }
             },
             {
@@ -262,7 +262,7 @@ class DefaultExtension extends MProvider {
                 editTextPreference: {
                     title: "NID_SES 쿠키",
                     summary: "NID_AUT와 함께 입력해야 합니다.",
-                    value: "", dialogTitle: "NID_SES", dialogMessage: "F12 > Application > Cookies > NID_SES 값을 넣으세요"
+                    value: "", dialogTitle: "NID_SES", dialogMessage: "F12 > Application > Cookies > NID_SES 값을 넣으세요."
                 }
             }
         ];
