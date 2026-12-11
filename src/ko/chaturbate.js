@@ -863,7 +863,7 @@ class DefaultExtension extends MProvider {
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                     value: "",
                     dialogTitle: "sessionid",
-                    dialogMessage: "개발자도구 > 어플리케이션 > sessionid 값을 넣으세요."
+                    dialogMessage: "F12 > Application > Cookies > sessionid 값을 넣으세요."
                 }
             }
         ];
