@@ -631,7 +631,7 @@ class DefaultExtension extends MProvider {
             } },
             { key: "access_token", editTextPreference: {
                 title: "Wevers 쿠키", summary: "엑세스 토큰을 넣어야합니다.",
-                value: "", dialogTitle: "we2_access_token", dialogMessage: "개발자도구 > 어플리케이션 > we2_access_token 값을 넣으세요."
+                value: "", dialogTitle: "we2_access_token", dialogMessage: "F12 > Application > Cookies > we2_access_token 값을 넣으세요."
             } }
         ]);
     }
