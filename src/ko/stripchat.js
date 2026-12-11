@@ -1660,7 +1660,7 @@ class DefaultExtension extends MProvider {
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                     value: "",
                     dialogTitle: "stripchat_com_sessionId",
-                    dialogMessage: "F12 > Application > Cookies > stripchat_com_sessionId 값만 넣으세요.",
+                    dialogMessage: "F12 > Application > Cookies > stripchat_com_sessionId 값을 넣으세요.",
                     text: "",
                 }
             }
