@@ -93,6 +93,15 @@ function labelOf(pairs, value, fallback) {
     return fallback;
 }
 
+function normalizeCookieInput(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    if (s.indexOf("=") === -1 && s.indexOf(";") === -1) {
+        return "sessionid=" + s;
+    }
+    return s;
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -236,7 +245,7 @@ class DefaultExtension extends MProvider {
                 }
             }
         } catch (e) {}
-        return this.pref("cb_cookie") || "";
+        return normalizeCookieInput(this.pref("cb_cookie"));
     }
 
     getHeaders(url) {
@@ -859,7 +868,7 @@ class DefaultExtension extends MProvider {
             {
                 key: "cb_cookie",
                 editTextPreference: {
-                    title: "Chaturbate 쿠키",
+                    title: "Chaturbate 로그인 쿠키",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
                     value: "",
                     dialogTitle: "sessionid",
