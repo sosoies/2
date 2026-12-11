@@ -1,6 +1,6 @@
 const mangayomiSources = [{
     "name": "Everia.club",
-    "lang": "all",
+    "lang": "ko",
     "baseUrl": "https://everia.club",
     "apiUrl": "",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://everia.club",
@@ -13,7 +13,6 @@ const mangayomiSources = [{
     "pkgPath": "manga/src/all/everiaclub.js"
 }];
 
-// Tachiyomi keiyoushi "Everia.club" v1.6.1 -> Mangayomi port
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -31,7 +30,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- helpers ----------
 
     decodeEntities(str) {
         if (!str) return "";
@@ -88,7 +86,6 @@ class DefaultExtension extends MProvider {
                 link: p.link
             });
         }
-        // X-WP-TotalPages 헤더 우선, 없으면 per_page 만큼 찼는지로 판단
         let hasNextPage = list.length >= 20;
         try {
             const h = res.headers || {};
@@ -98,10 +95,7 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNextPage };
     }
 
-    // ---------- popular / latest / search ----------
-
     async getPopular(page) {
-        // 원본: 홈 페이지의 인기글 위젯 (단일 페이지)
         const doc = await this.getHtml(this.baseUrl);
         const items = doc.select(".wli_popular_posts-class li");
         const list = [];
@@ -138,7 +132,6 @@ class DefaultExtension extends MProvider {
             } catch (e) { }
         }
 
-        // everia.club 주소를 직접 붙여넣은 경우: 해당 글 하나를 반환
         if (query && /^https?:\/\/(www\.)?everia\.club\//.test(query.trim())) {
             const url = query.trim();
             const m = url.match(/everia\.club\/(category|tag)\//);
@@ -153,7 +146,6 @@ class DefaultExtension extends MProvider {
                     };
                 }
             } else {
-                // category / tag 아카이브 HTML 페이지 목록
                 let u = url.replace(/\/page\/\d+\/?$/, "").replace(/\/$/, "");
                 if (page > 1) u += "/page/" + page;
                 return await this.parseArchive(u);
@@ -188,8 +180,6 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNextPage };
     }
 
-    // ---------- detail ----------
-
     async getDetail(url) {
         const link = this.absUrl(url);
         const doc = await this.getHtml(link);
@@ -204,7 +194,6 @@ class DefaultExtension extends MProvider {
             if (txt) genre.push(txt);
         }
 
-        // 원본: 갤러리 1개 = 챕터 1개 ("Gallery"), 날짜는 URL의 yyyy/MM/dd
         let chapUrl = link;
         const canonical = doc.selectFirst("link[rel=canonical]");
         if (canonical && canonical.attr("href")) chapUrl = canonical.attr("href");
@@ -230,10 +219,8 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- pages ----------
 
     collectImages(doc) {
-        // noscript 안의 중복 <img> 제거 후 수집
         for (const ns of doc.select("noscript")) {
             try { ns.remove(); } catch (e) { }
         }
@@ -250,7 +237,6 @@ class DefaultExtension extends MProvider {
         const first = this.absUrl(url);
         const doc = await this.getHtml(first);
 
-        // 멀티 페이지 갤러리 (.page-links)
         const extra = [];
         for (const a of doc.select(".page-links a.post-page-numbers")) {
             const href = this.absUrl(a.attr("href"));
@@ -265,7 +251,6 @@ class DefaultExtension extends MProvider {
             } catch (e) { }
         }
 
-        // 중복 제거 (순서 유지)
         const seen = {};
         const pages = [];
         for (const src of images) {
@@ -275,8 +260,6 @@ class DefaultExtension extends MProvider {
         }
         return pages;
     }
-
-    // ---------- filters ----------
 
     getFilterList() {
         return [
