@@ -3,11 +3,11 @@ const mangayomiSources = [{
     "lang": "ko",
     "baseUrl": "https://www.4khd.com",
     "apiUrl": "",
-    "iconUrl": "https://www.google.com/s2/favicons?domain=4khd.com&sz=128",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://www.4khd.com",
     "typeSource": "single",
     "itemType": 0,
     "version": "1.0.0",
-    "pkgPath": "manga/src/all/fourkhd.js",
+    "pkgPath": "manga/src/ko/fourkhd.js",
     "isNsfw": true
 }];
 
