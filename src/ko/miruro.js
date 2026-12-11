@@ -3523,7 +3523,7 @@ getSourcePreferences() {
         key: TC_PFX + "_gemini_prefetch",
         checkBoxPreference: {
           title: "다음 화 미리 번역",
-          summary: "다음 화를 미리 번역합니다. Gemini 사용량이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+          summary: "다음 화를 미리 번역합니다.",
           value: true,
         },
       },
