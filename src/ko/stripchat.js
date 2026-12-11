@@ -165,6 +165,15 @@ function labelOf(pairs, value, fallback) {
     return fallback;
 }
 
+function normalizeCookieInput(raw) {
+    var s = String(raw || "").replace(/^\s*cookie\s*:\s*/i, "").replace(/[\r\n]+/g, " ").trim();
+    if (!s) return "";
+    if (s.indexOf("=") === -1 && s.indexOf(";") === -1) {
+        return "stripchat_com_sessionId=" + s;
+    }
+    return s;
+}
+
 class DefaultExtension extends MProvider {
     constructor() {
         super();
@@ -345,7 +354,7 @@ class DefaultExtension extends MProvider {
                 if (v !== null && v !== undefined) raw = String(v);
             } catch (e) {}
         }
-        return String(raw || "").replace(/^\s*cookie\s*:\s*/i, "").replace(/[\r\n]+/g, " ").trim();
+        return normalizeCookieInput(raw);
     }
 
     activeCookie(session) {
@@ -1682,11 +1691,11 @@ class DefaultExtension extends MProvider {
             {
                 key: "cookie",
                 editTextPreference: {
-                    title: "Stripchat 쿠키",
+                    title: "Stripchat 로그인 쿠키",
                     summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요",
                     value: "",
                     dialogTitle: "stripchat_com_sessionId",
-                    dialogMessage: "F12 > Application > Cookies > stripchat_com_sessionId 값을 넣으세요.",
+                    dialogMessage: "F12 > Application > Cookies > stripchat_com_sessionId 값만 넣으세요.",
                     text: "",
                 },
             },
