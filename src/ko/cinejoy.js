@@ -1,20 +1,17 @@
 const mangayomiSources = [{
     "name": "Cinejoy",
-    "lang": "en",
+    "lang": "ko",
     "baseUrl": "https://cinejoy.pk",
     "apiUrl": "",
-    "iconUrl": "https://raw.githubusercontent.com/kodjodevf/mangayomi-extensions/main/javascript/icon/en.cinejoy.png",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://cinejoy.pk,
     "typeSource": "single",
     "itemType": 1,
     "isNsfw": true,
-    "version": "0.1.1",
+    "version": "1.0.0",
     "dateFormat": "",
     "dateFormatLocale": "",
-    "pkgPath": "anime/src/en/cinejoy.js"
+    "pkgPath": "anime/src/ko/cinejoy.js"
 }];
-
-// Ported from yuzono/anime-extensions (src/en/cinejoy, Aniyomi v16.3).
-// Catalog: TMDB. Streams: wing.st, encrypted/decrypted through enc-dec.app.
 
 class DefaultExtension extends MProvider {
     constructor() {
@@ -24,9 +21,6 @@ class DefaultExtension extends MProvider {
         this._serversExpires = 0;
     }
 
-    // ------------------------------------------------------------------
-    // Constants
-    // ------------------------------------------------------------------
     get TMDB() { return "https://api.themoviedb.org/3"; }
     get TMDB_KEY() { return "8476a7ab80ad76f0936744df0430e67c"; }
     get IMG() { return "https://image.tmdb.org/t/p/"; }
