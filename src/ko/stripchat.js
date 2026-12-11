@@ -8,18 +8,13 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.51",
+        "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/stripchat.js",
+        "pkgPath": "anime/src/ko/stripchat.js",
     },
 ];
 
-// 파트너용 공개 API(go.stripchat.com)를 통한 Stripchat 라이브 방송. Cloudflare를
-// 거치지 않으며 라이브 중인 각 모델의 썸네일, 시청자 수, 다중 화질 영상 링크를 제공함:
-//   GET https://go.stripchat.com/api/models?limit=60&offset=…&tag=girls/milfs&isNew=true
-// 첫 번째 영상 파일에는 «#EXT-X-MOUFLON» 줄(플레이어가 무시하는 지시문)이 포함될 수 있으며,
-// 영상 조각(세그먼트)은 암호화되지 않은 일반 mp4 파일임(2026-11-10 확인).
 const BASE = "https://stripchat.com";
 const VERSION = "1.3.51";
 const API = "https://go.stripchat.com/api/models";
@@ -32,9 +27,6 @@ const GENDERS = [
     ["couples", "커플"],
 ];
 
-// 확인된 카테고리(2026-11-10): tag=girls/<이름> 지정 시 목록이 실제로 변경됨.
-// 사이트에서 무시되는 값: featured / recommended(«추천» = 목록 기본 순서, 즉 인기순),
-// hd, stockings.
 const CATEGORIES = [
     ["", "전체"],
     ["outdoor", "야외"],
@@ -43,10 +35,7 @@ const CATEGORIES = [
     ["interactive-toys", "인터랙티브 토이"],
     ["lovense", "러브센스"],
     ["cam2cam", "캠투캠"],
-    ["cheapest-privates", "저렴한 프라이빗"],
-    ["milfs", "MILF"],
     ["mature", "성숙한"],
-    ["granny", "60세 이상"],
     ["asian", "아시안"],
     ["latin", "라틴"],
     ["ebony", "흑인"],
@@ -61,10 +50,8 @@ const CATEGORIES = [
     ["bbw", "통통한 체형"],
     ["athletic", "건강미/운동선수"],
     ["petite", "아담한 체형"],
-    ["hairy", "털이 많은"],
     ["tattoos", "문신"],
     ["piercings", "피어싱"],
-    ["glasses", "안경"],
     ["lingerie", "란제리"],
     ["cosplay", "코스프레"],
     ["office", "오피스"],
@@ -72,8 +59,6 @@ const CATEGORIES = [
     ["oil-show", "오일 쇼"],
     ["dancing", "댄스"],
     ["striptease", "스트립티즈"],
-    ["smoking", "흡연"],
-    ["foot-fetish", "발 페티시"],
     ["masturbation", "자위"],
     ["fingering", "핑거링"],
     ["dildo-or-vibrator", "딜도 및 바이브레이터"],
@@ -91,7 +76,6 @@ const CATEGORIES = [
     ["group-sex", "그룹 섹스"],
 ];
 
-// 국가 필터는 /api/front/models의 filterGroupTags를 통해 지원 카테고리와 조합할 수 있음.
 const COUNTRIES = [
     ["", "전체"],
     ["korean", "한국"],
@@ -130,8 +114,6 @@ const TAB_SAVE_OPTIONS = [
     ["5", "두 탭 모두 기본값 복원"],
 ];
 
-// 필터 슬러그 → /api/front/models의 filterGroupTags에서 허용하는 ID.
-// 여기에 없는 항목은 파트너 API를 사용함(해당 API에는 presets 필드가 없음).
 const TAG_IDS = {
     milfs: "ageMilf", mature: "ageMature", granny: "ageOld",
     asian: "ethnicityAsian", latin: "ethnicityLatino", ebony: "ethnicityEbony",
@@ -177,7 +159,6 @@ function normalizeCookieInput(raw) {
 class DefaultExtension extends MProvider {
     constructor() {
         super();
-        // 설정에 붙여넣은 Stripchat 쿠키를 stripchat.com 및 서브도메인 요청에 자동으로 추가하는 클라이언트.
         var rawClient = new Client();
         var selfRef = this;
         this.client = {
@@ -185,7 +166,6 @@ class DefaultExtension extends MProvider {
                 return rawClient.get(url, selfRef.withCookie(url, headers));
             },
         };
-        // 목록에서 확인된 모델: 상세 화면과 영상 재생 시 여기서 다시 찾음.
         this.seen = {};
         this._memPref = {};
     }
@@ -411,8 +391,6 @@ class DefaultExtension extends MProvider {
             }
         }
         var body = String(res.body || "");
-        // 법적 의무 연령 인증(이탈리아 기준): 사용자가 웹뷰에서 직접 수행하며
-        // 우회하지 않음.
         if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 451 || !/^\s*[\[{]/.test(body)) && /verify your age|age[ _-]?verif|ageverif|visitors in italy|yoti|agekey|face ?scan|age_gate|agegate/i.test(body.slice(0, 200000))) {
             throw new Error("Stripchat에서 연령 인증을 요구합니다(이탈리아 법적 의무). 웹뷰를 눌러 인증을 완료한 뒤 돌아와서 다시 시도를 눌러주세요.");
         }
@@ -475,7 +453,6 @@ class DefaultExtension extends MProvider {
         var ok = list.filter(function (m) { return self.isPublicLive(m) && m.stream && m.stream.url; });
         if (gender === "girls") {
             var girls = ok.filter(function (m) { return !m.gender || m.gender === "female"; });
-            // 모든 국가 필터에 동일한 성별 후처리를 적용함.
             if (girls.length >= 10) ok = girls;
         }
         return ok;
@@ -490,15 +467,6 @@ class DefaultExtension extends MProvider {
             if (n > best) best = n;
         }
         return best >= 720;
-    }
-
-    // 설정의 «720p 이상 방송만 표시» 값. 기본은 꺼짐(전체 표시).
-    hdOnly() {
-        try {
-            return !!new SharedPreferences().get("hd_only");
-        } catch (e) {
-            return false;
-        }
     }
 
     listable(list, gender) {
@@ -526,7 +494,6 @@ class DefaultExtension extends MProvider {
         return best;
     }
 
-    // 마스터 재생목록에서 화질별 variant 주소를 읽는다.
     parseMaster(body, master, headers) {
         var lines = body.split(/\r?\n/);
         var out = [];
@@ -574,8 +541,6 @@ class DefaultExtension extends MProvider {
         return "girls";
     }
 
-    // 붙여넣은 쿠키가 있으면 즐겨찾기와 같은 방식(쿠키 + CSRF + Authorization)의 로그인 헤더를 만든다.
-    // 로그인이 확인되지 않으면 null이며, 실패 시 60초 동안은 다시 점검하지 않는다.
     async authHeaders(origin, referer) {
         if (!this.userCookie()) return null;
         var now = Date.now();
@@ -1697,16 +1662,8 @@ class DefaultExtension extends MProvider {
                     dialogTitle: "stripchat_com_sessionId",
                     dialogMessage: "F12 > Application > Cookies > stripchat_com_sessionId 값만 넣으세요.",
                     text: "",
-                },
-            },
-            {
-                key: "hd_only",
-                switchPreferenceCompat: {
-                    title: "720p 이상 방송만 표시",
-                    summary: "켜면 방 프리셋에 720p 이상이 없는 방송을 목록에서 숨깁니다. 꺼두면 전체가 표시됩니다.",
-                    value: false,
-                },
-            },
+                }
+            }
         ];
     }
 }
