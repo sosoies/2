@@ -1,17 +1,17 @@
 const mangayomiSources = [
     {
         "name": "Gofile",
-        "lang": "it",
+        "lang": "ko",
         "baseUrl": "https://gofile.io",
         "apiUrl": "",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=gofile.io",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://gofile.io",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.48.0",
+        "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/gofile.js",
+        "pkgPath": "anime/src/ko/gofile.js",
     },
 ];
 
@@ -1058,7 +1058,7 @@ async bunkrVideo(page) {
             prefs.push({
                 key: this.renameKey(links),
                 editTextPreference: {
-                    title: (one ? "✏️ 마지막 링크 항목 이름" : "✏️ 방금 저장한 링크 묶음 이름") + " (- 입력 시 이름 삭제)",
+                    title: (one ? " 마지막 링크 항목 이름" : " 방금 저장한 링크 묶음 이름") + " (- 입력 시 이름 삭제)",
                     summary: "대상: " + forWhat,
                     value: "",
                     dialogTitle: one ? "마지막 링크 항목 이름" : "방금 저장한 링크 " + batch.length + "개의 항목 이름",
