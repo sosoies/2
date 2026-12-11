@@ -3488,7 +3488,7 @@ getSourcePreferences() {
       {
         key: TC_PFX + "_jimaku",
         checkBoxPreference: {
-          title: "Jimaku 일본어 자막",
+          title: "Jimaku 자막",
           summary: "Jimaku에서 자막을 가져옵니다. 영어 자막을 번역하는 것보다 품질이 좋은 경우가 많습니다.",
           value: true,
         },
