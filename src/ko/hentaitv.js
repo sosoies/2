@@ -405,7 +405,7 @@ class DefaultExtension extends MProvider {
                 summary: "Google AI Studio에서 발급한 Gemini API Key를 입력하세요.",
                 value: "",
                 dialogTitle: "Gemini Key",
-                dialogMessage: "API Key를 입력하세요."
+                dialogMessage: "Gemini API Key를 입력하세요."
             }
         }, {
             key: GEMINI_MODE_KEY,
@@ -418,14 +418,14 @@ class DefaultExtension extends MProvider {
             key: TC_PFX + "_drop_captions",
             checkBoxPreference: {
                 title: "번역 시 효과음·노래 줄 제거",
-                summary: "[sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다.",
+                summary: "효과음, 화자 표시, 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 제거합니다.",
                 value: true
             }
         }, {
             key: GEMINI_PREFETCH_KEY,
             checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
-                summary: "다음 화를 미리 번역합니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
+                summary: "다음 화를 미리 번역합니다.",
                 value: true
             }
         }, {
@@ -444,13 +444,13 @@ class DefaultExtension extends MProvider {
                 summary: "서버가 인증을 요구할 때만 입력합니다.",
                 value: "",
                 dialogTitle: "번역 서버 토큰",
-                dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요."
+                dialogMessage: "서버에 설정한 토큰을 입력하세요."
             }
         }, {       
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "자막 서버 저장",
-                summary: "번역한 자막을 서버에 저장하, 같은 영상을 열 때 서버에서 가져 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
+                summary: "번역한 자막을 서버에 저장하, 영상을 열 때 서버에서 가져 옵니다. 끄면 서버에서 가져오고 저장하지 않습니다.",
                 value: true
             }
         }];
