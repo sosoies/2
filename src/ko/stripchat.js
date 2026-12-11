@@ -1,7 +1,7 @@
 const mangayomiSources = [
     {
         "name": "Stripchat",
-        "lang": "en",
+        "lang": "ko",
         "baseUrl": "https://stripchat.com",
         "apiUrl": "",
         "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=stripchat.com",
