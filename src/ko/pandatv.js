@@ -8,24 +8,13 @@ const mangayomiSources = [
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.0.21",
+        "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
         "pkgPath": "anime/src/it/pandatv.js",
     },
 ];
 
-// PandaTV(pandalive.co.kr) 라이브 방송. 실제 접속해 확인한 사이트 공개 API:
-//   목록     POST /v1/live/index    orderBy, onlyNewBj, onlyRealTimeYN, globalSortYN, subtitleSortYN, limit, offset
-//            (사이트 LIVE 페이지가 쓰는 주소. 실패하면 예전 주소 POST /v1/live로 다시 시도)
-//   프로필   POST /v1/member/bj     userId = BJ 아이디(/play/… 주소에 쓰이는 값)
-//   재생     POST /v1/live/play     action=watch 및 userId = 프로필의 숫자 idx
-//   카테고리 GET /v1/config/app    categoryNew (사이트에서 사용하는 코드와 이름)
-//   북마크   POST /v1/live/bookmark  limit, isLive, hideOnly, offset (로그인 필요. 북마크한 BJ 목록)
-// 목록 API는 키워드나 카테고리로 필터링하지 않음: 카테고리는 각 방송 항목에 있고
-// 검색은 해당 목록에서 수행함.
-// 로그인 필요 시 웹뷰를 통해 사용자 직접 로그인 후 쿠키를 세션에 반영함.
-// 19+, 팬방, 유료, 비밀번호 방 잠금 우회는 지원하지 않음.
 const SITE = "https://www.pandalive.co.kr";
 const API = "https://api.pandalive.co.kr";
 const LOGIN_URL = "https://www.pandalive.co.kr/login";
@@ -33,7 +22,6 @@ const PER_PAGE = 24;
 const BOOKMARK_PATH = "/v1/live/bookmark";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-// 사이트가 categoryNew에 공개하는 카테고리. «전체»는 코드가 아님.
 var CATEGORIES = [
     ["", "전체"],
     ["ind", "개인방송"],
@@ -45,9 +33,6 @@ var CATEGORIES = [
     ["adt", "성인"],
 ];
 
-// 사이트 LIVE 페이지의 정렬 옵션과 동일한 파라미터.
-// user = 시청순, hot = 인기순, new = 최신순,
-// liveplus = LIVE+(onlyRealTimeYN), newbj = NEW BJ.
 var SORTS = [
     ["user", "시청자 많은순"],
     ["hot", "사이트 추천순"],
@@ -154,8 +139,6 @@ function cookieValue(cookie, name) {
     return "";
 }
 
-// 응답의 Set-Cookie(여러 개가 쉼표로 이어져 올 수 있음)에서 «이름=값»만 모은다.
-// 삭제 지시(값이 비었거나 deleted, Max-Age=0)는 제외한다.
 function cookiesFromSetCookie(raw) {
     var text = Array.isArray(raw) ? raw.join(", ") : String(raw || "");
     if (!text) return "";
@@ -179,7 +162,6 @@ function cookieNames(cookie) {
     return String(cookie || "").split(";").map(function (t) { return t.split("=")[0].trim(); }).filter(function (x) { return x; });
 }
 
-// 로그인 응답 JSON에서 계정 번호(idx)로 보이는 숫자를 찾는다. 쿠키에 userLoginIdx가 없을 때만 사용.
 function findIdx(obj, depth) {
     if (!obj || typeof obj !== "object" || depth > 3) return "";
     var keys = Object.keys(obj);
@@ -195,7 +177,6 @@ function findIdx(obj, depth) {
     return "";
 }
 
-// 응답 JSON의 항목 이름만 요약한다(값은 포함하지 않음).
 function keysSummary(obj) {
     if (!obj || typeof obj !== "object") return "";
     return Object.keys(obj).map(function (k) {
@@ -205,19 +186,12 @@ function keysSummary(obj) {
     }).join(",");
 }
 
-// 사이트의 API 요청에는 X-Device-Info 헤더가 붙는다:
-//   {"t":"webPc","v":"1.0","ui":"<로그인 계정 번호>","ck":{"sessKeyAsp":""}}
-// ui는 userLoginIdx 쿠키 값과 같다. 이 헤더가 없으면 서버가 로그인하지 않은 요청으로
-// 취급할 수 있어, 로그인 쿠키가 있을 때만 같은 형태로 보낸다.
 function deviceInfo(cookie) {
     var ui = cookieValue(cookie, "userLoginIdx");
     if (!ui) return "";
     return JSON.stringify({ t: "webPc", v: "1.0", ui: String(ui), ck: { sessKeyAsp: cookieValue(cookie, "sessKeyAsp") } });
 }
 
-// 비밀번호, 팬 전용, 유료. «성인» 카테고리나 isAdult 표시만으로는 막지 않음:
-// 19+ 방송은 계정에 권한이 있으면 사이트가 열어 주고, 권한이 없으면 재생 요청에서
-// needAdult로 응답하므로(gateOf) 서버의 판단에 따른다.
 function lockedReason(item) {
     if (!item) return "";
     if (item.isPw === true) return "비밀번호";
@@ -286,8 +260,6 @@ function absMedia(base, rel) {
     return dir.substring(0, cut + 1) + ref;
 }
 
-// HLS 마스터의 화질 목록(최고 화질부터). «자동» 항목 없음:
-// 마스터는 스트림 주소를 파악하기 위해서만 읽음.
 function playlistVariants(master, src) {
     var text = String(master || "");
     var audios = {};
@@ -343,8 +315,6 @@ class DefaultExtension extends MProvider {
         this._cookie = "";
         this._loggedIn = false;
         this._memPref = {};
-        // 설치 시점에는 설정이 아직 만들어지기 전이므로 여기서는 저장소를 읽지 않는다.
-        // 쿠키는 첫 요청 때(withCookie, fetchLives) 불러온다.
     }
 
     get supportsLatest() {
@@ -355,8 +325,6 @@ class DefaultExtension extends MProvider {
         return String((this.source && this.source.id) || "pandatv");
     }
 
-    // 설정 화면(getSourcePreferences)에 선언한 값은 new SharedPreferences().get(key)로,
-    // 확장이 직접 저장하는 값은 getString/setString으로 읽고 쓴다. 두 저장소는 서로 다르다.
     readUiPreference(key) {
         try {
             var v = new SharedPreferences().get(key);
@@ -441,18 +409,15 @@ class DefaultExtension extends MProvider {
     restoreSavedCookie() {
         var saved = String(this.readPreferenceValue("pandatv_session_cookie") || "").trim();
         var manual = normalizeCookieInput(this.readUiPreference("pandatv_manual_cookie"));
-        // 웹뷰로 로그인해 저장한 세션이 있으면 그것만 쓰고, 없을 때만 수동 쿠키를 쓴다.
         this._cookie = mergeCookies(saved || manual);
         this._loggedIn = false;
         return this._cookie;
     }
 
     setSessionCookie(cookieStr, persist) {
-        // 새 웹뷰에서 받은 쿠키는 이전 세션과 합치지 않는다.
-        // 만료된 쿠키 이름이 남아 서버 인증을 방해하는 문제를 방지한다.
         var cleaned = mergeCookies(cookieStr);
         this._cookie = cleaned;
-        this._loggedIn = false; // 서버 응답에서 인증 성공을 확인하기 전까지 미검증 상태
+        this._loggedIn = false;
         if (persist !== false) {
             this.writePreferenceValue("pandatv_session_cookie", cleaned);
         }
@@ -511,8 +476,6 @@ class DefaultExtension extends MProvider {
         return mergeCookies(String(direct || "").split(/,(?=[^;,]+=)/).join(";"));
     }
 
-    // WebView 결과의 쿠키를 우선 사용한다. HTTP Client 쿠키 저장소는
-    // WebView와 별개일 수 있으므로 직접 쿠키가 없을 때만 보조 수단으로 사용한다.
     async openWebViewLogin(targetUrl) {
         var url = targetUrl || LOGIN_URL;
         if (typeof WebView === "undefined" || !WebView || typeof WebView.open !== "function") {
@@ -559,8 +522,6 @@ class DefaultExtension extends MProvider {
         return !!(this.readPreferenceValue("pandatv_id") && this.readPreferenceValue("pandatv_pw"));
     }
 
-    // 사이트 로그인 요청(POST /v1/member/login: id, pw, idSave, recaptcha)과 같은 형태로 보낸다.
-    // 응답의 Set-Cookie를 세션으로 저장한다. 비밀번호는 어떤 메시지에도 넣지 않는다.
     async loginWithCredentials() {
         var id = String(this.readPreferenceValue("pandatv_id") || "");
         var pw = String(this.readPreferenceValue("pandatv_pw") || "");
@@ -609,7 +570,6 @@ class DefaultExtension extends MProvider {
         return true;
     }
 
-    // 저장된 계정이 있으면, 세션이 없거나 6시간 넘었을 때 다시 로그인한다. 실패해도 10분간은 재시도하지 않는다.
     async refreshSession() {
         if (!this.hasCredentials()) return;
         var at = parseInt(this.readPreferenceValue("pandatv_login_at") || "0", 10) || 0;
@@ -623,9 +583,7 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // 썸네일: CDN이 쿠키, Referer, User-Agent 없이도 제공함.
     getHeaders(url) {
-        // 설치 직후에도 호출되므로 저장소를 읽지 않는다.
         return { "User-Agent": UA };
     }
 
@@ -696,9 +654,6 @@ class DefaultExtension extends MProvider {
         return value;
     }
 
-    // 전체 목록은 약 200개 안팎이므로 한 번에 가져온 뒤 페이지로 나눈다.
-    // 그래야 카테고리나 잠긴 방송을 걸러내도 빈 페이지가 생기지 않는다.
-    // 20초 동안 캐시를 재사용하여 페이지를 넘길 때마다 중복 요청을 하지 않는다.
     async fetchLives(sort, path) {
         var endpoint = path || "/v1/live/index";
         this.restoreSavedCookie();
@@ -727,7 +682,6 @@ class DefaultExtension extends MProvider {
                     offset: String(offset),
                 }, SITE + "/live");
             } catch (e) {
-                // 새 주소가 응답하지 않으면 예전 주소로 한 번 더 시도한다.
                 if (endpoint !== "/v1/live") return await this.fetchLives(sort, "/v1/live");
                 throw e;
             }
@@ -774,8 +728,6 @@ class DefaultExtension extends MProvider {
             }
             throw new Error("PandaTV 목록이 비어 있습니다. " + (this._diag ? this._diag + " / " : "") + note);
         }
-        // 사이트는 유료 «listUp» 방송을 시청자 수가 적어도 맨 위에 고정한다.
-        // 인기순과 최신순은 실제 순서를 따르며, 해당 항목은 사라지지 않고 맨 뒤로 보낸다.
         var organic = [];
         var pin = [];
         for (var j = 0; j < out.length; j++) {
@@ -805,10 +757,6 @@ class DefaultExtension extends MProvider {
         if (!data || data.result === false || !data.bjInfo || !data.bjInfo.idx) return null;
         return data.bjInfo;
     }
-
-    // idx는 사이트 플레이어가 /v1/live/play로 보내는 값이다. 해당 ID가 없다는
-    // 응답이 오면 주소에 있는 아이디로 다시 시도한다.
-    // 차단/제한 응답(19+, 비밀번호, 팬 전용, IP 차단)인 경우에는 재시도하지 않는다.
     async play(userId, idx) {
         var data = await this.apiPost("/v1/live/play", { action: "watch", userId: String(idx || userId) }, SITE + "/play/" + userId);
         var code = data && data.errorData && data.errorData.code;
@@ -906,7 +854,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // 내 계정의 북마크 목록(사이트 북마크 화면과 같은 요청). 로그인이 필요하다.
     async fetchBookmarks() {
         this.restoreSavedCookie();
         await this.refreshSession();
@@ -954,7 +901,6 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    // 북마크한 BJ를 보여 준다. 지금 방송 중인 BJ는 방송 목록의 항목으로(맨 앞), 아닌 BJ는 «오프라인»으로 뒤에 둔다.
     async bookmarkResult(text, page, sort, notice) {
         var marks = await this.fetchBookmarks();
         var lives = await this.fetchLives(sort);
@@ -992,7 +938,6 @@ class DefaultExtension extends MProvider {
         return this.page(items, page, note);
     }
 
-    // 검색창에 «진단»을 입력하면 목록 상태를 카드로 보여 준다. 쿠키 값은 표시하지 않는다.
     async diagResult(extraLines) {
         var lives = await this.fetchLives("user");
         var cookie = this._cookie || "";
@@ -1045,7 +990,6 @@ class DefaultExtension extends MProvider {
         return min < 60 ? min + "분 전" : Math.round(min / 60) + "시간 전";
     }
 
-    // 검색창에 «계정 아이디 비밀번호»를 입력하면 저장하고 바로 로그인한다. 계정 정보는 이 앱에만 저장된다.
     async saveAccountResult(id, pw) {
         this.writePreferenceValue("pandatv_id", id);
         this.writePreferenceValue("pandatv_pw", pw);
@@ -1062,7 +1006,6 @@ class DefaultExtension extends MProvider {
         return { list: [{ name: "저장된 계정과 로그인 세션을 삭제했습니다.", imageUrl: "", link: "/play/diag" }], hasNextPage: false };
     }
 
-    // 검색창에 «쿠키 이름=값; 이름=값…»을 입력하면 로그인 쿠키로 저장한다. 값은 화면에 표시하지 않는다.
     async saveCookieResult(raw) {
         var cookie = mergeCookies(raw);
         if (!cookieValue(cookie, "sessKey")) {
@@ -1076,7 +1019,6 @@ class DefaultExtension extends MProvider {
         return this.diagResult();
     }
 
-    // 검색창에 «로그인»을 입력하면 웹뷰 로그인 창을 열고, 끝나면 상태를 보여 준다.
     async loginResult() {
         if (this.hasCredentials()) {
             await this.loginWithCredentials();
@@ -1153,9 +1095,6 @@ class DefaultExtension extends MProvider {
         return { userId: userId, info: info, play: play, media: media, nick: nick, title: title, known: known };
     }
 
-    // 방송 회차 번호. 서재에서 새로고침할 때 «꺼져 있다가 켜짐»을 확인하면 새 번호를 만들어
-    // 새 에피소드로 보이게 한다. 방송이 꺼져도 번호는 유지해서 «종료»가 새 에피소드로 잡히지 않게 한다.
-    // 네트워크 차단 등으로 상태를 확신할 수 없을 때는 번호를 바꾸지 않는다.
     broadcastId(userId, isLive, certain) {
         var key = "pandatv_sess_" + userId;
         var st = null;
@@ -1246,8 +1185,6 @@ class DefaultExtension extends MProvider {
     async readVariants(url, headers) {
         var headed = await this.getText(url, headers);
         if (headed.body.indexOf("#EXTM3U") !== -1) return { body: headed.body, headers: headers };
-        // CDN이 Referer나 User-Agent를 거부하면 헤더 없이 다시 시도함: TV에서는
-        // 어차피 해당 헤더가 전송되지 않기 때문.
         var bare = await this.getText(url, { "Accept": "*/*" });
         if (bare.body.indexOf("#EXTM3U") !== -1) return { body: bare.body, headers: { "Accept": "*/*" } };
         var status = headed.status || bare.status;
@@ -1284,7 +1221,6 @@ class DefaultExtension extends MProvider {
         var usedHeaders = read.headers;
         if (!variants.length) {
             if (read.body.indexOf("#EXTINF") === -1) throw new Error("PandaTV가 동영상 재생목록을 반환하지 않았습니다.");
-            // 읽은 파일은 단 한 번 재생에만 유효할 수 있으므로 플레이어용 새 주소를 다시 요청함.
             var again = await this.play(room.userId, room.info.idx);
             var reason2 = gateOf(again);
             if (reason2) throw new Error(lockedMessage(reason2, room.nick));
@@ -1317,9 +1253,6 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
-    // TV에서는 브라우저가 Referer와 Origin을 보낼 수 없어 재생목록 CDN이 403을 반환하므로
-    // 확장이 직접 내려받지 않는다. 해당 헤더를 포함한 마스터 URL을 Samsung 플레이어가 연다.
-    // 휴대폰에서는 각 화질 변형을 직접 읽는다.
     tvVideo(room) {
         var play = room.play || {};
         var reason = gateOf(play) || lockedReason(room.media) || lockedReason(room.known);
