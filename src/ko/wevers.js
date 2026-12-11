@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://weverse.io",
     "apiUrl": "https://global.apis.naver.com/weverse/wevweb",
     "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=weverse.io",
-    "version": "0.7.1",
+    "version": "0.7.3",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -216,6 +216,41 @@ class DefaultExtension extends MProvider {
         return "";
     }
 
+
+    // 게시물/영상 응답에서 회차 썸네일 주소를 최대한 폭넓게 추출
+    _postThumbnail(post, video) {
+        const roots = [video || {}, post && post.extension || {}, post || {}];
+        const found = [];
+        const visited = [];
+        const walk = (value, depth, score) => {
+            if (!value || depth > 6 || typeof value !== "object" || visited.indexOf(value) >= 0) return;
+            visited.push(value);
+            if (Array.isArray(value)) {
+                value.slice(0, 30).forEach(v => walk(v, depth + 1, score));
+                return;
+            }
+            for (const k in value) {
+                const v = value[k];
+                const key = String(k).toLowerCase();
+                if (/profile|avatar|author|artist|member/.test(key)) continue;
+                const isThumb = /thumbnail|thumb|cover|preview|poster|still/.test(key);
+                const isImage = /image|photo|visual|representative/.test(key);
+                const rank = score + (isThumb ? 10 : (isImage ? 5 : 0));
+                if (typeof v === "string" && (isThumb || isImage)) {
+                    const u = this._normUrl(v);
+                    if (u && /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(u) || (u && /(?:image|thumbnail|thumb|photo|cover|poster)/i.test(u))) {
+                        found.push({ url: u, rank: rank });
+                    }
+                } else if (v && typeof v === "object") {
+                    walk(v, depth + 1, rank);
+                }
+            }
+        };
+        roots.forEach((r, i) => walk(r, 0, i === 0 ? 3 : (i === 1 ? 2 : 1)));
+        found.sort((a, b) => b.rank - a.rank);
+        return found.length ? found[0].url : "";
+    }
+
     async _communityImage(code) {
         // 1) 커뮤니티 조회 API 응답에서 이미지 필드 탐색
         try {
@@ -241,7 +276,16 @@ class DefaultExtension extends MProvider {
     }
 
     _card(code, name, imageUrl) {
-        return { name: name || code, link: this._linkFor(code), imageUrl: imageUrl || "" };
+        const link = this._linkFor(code);
+        const img = this._normUrl(imageUrl || "");
+        // Mangayomi 목록 카드에서 식별자로 사용하는 url과 상세 진입용 link를 모두 제공
+        return {
+            name: name || code,
+            url: link,
+            link: link,
+            imageUrl: img,
+            thumbnailUrl: img
+        };
     }
 
     async _resolveCard(artist) {
@@ -411,11 +455,14 @@ class DefaultExtension extends MProvider {
                 if (seen[p.postId]) continue;
                 seen[p.postId] = true;
                 const v = vid || {};
+                const thumbnail = this._postThumbnail(p, v);
                 chapters.push({
                     name: (p.title || (ext.mediaInfo && ext.mediaInfo.title) || v.title || p.postId),
                     url: JSON.stringify({ postId: p.postId, videoId: v.videoId || "", infra: v.infraVideoId || "", tab: tab }),
                     dateUpload: (p.createdAt || v.onAirStartAt) ? String(p.createdAt || v.onAirStartAt) : null,
-                    scanlator: tab === "live" ? "LIVE" : (v.type || null)
+                    scanlator: tab === "live" ? "LIVE" : (v.type || null),
+                    thumbnailUrl: thumbnail,
+                    imageUrl: thumbnail
                 });
             }
             const np = j && j.paging && j.paging.nextParams;
@@ -583,8 +630,8 @@ class DefaultExtension extends MProvider {
                 value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
             } },
             { key: "access_token", editTextPreference: {
-                title: "액세스 토큰(선택)", summary: "본인 계정으로 볼 수 있는 영상이 필요할 때만 입력",
-                value: "", dialogTitle: "액세스 토큰", dialogMessage: "이 기기 안에서만 사용됩니다"
+                title: "Wevers 쿠키", summary: "엑세스 토큰을 넣어야합니다.",
+                value: "", dialogTitle: "we2_access_token", dialogMessage: "개발자도구 > 어플리케이션 > we2_access_token 값을 넣으세요."
             } }
         ]);
     }
