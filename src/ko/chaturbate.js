@@ -1,21 +1,20 @@
 const mangayomiSources = [
     {
         "name": "Chaturbate",
-        "lang": "en",
+        "lang": "ko",
         "baseUrl": "https://chaturbate.com",
         "apiUrl": "",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=chaturbate.com",
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://chaturbate.com,
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
-        "version": "1.3.15",
+        "version": "1.0.0",
         "dateFormat": "",
         "dateFormatLocale": "",
-        "pkgPath": "anime/src/it/chaturbate.js",
+        "pkgPath": "anime/src/ko/chaturbate.js",
     },
 ];
 
-// Chaturbate 라이브 방송. 사이트가 직접 사용하는 JSON API 기반
 const BASE = "https://chaturbate.com";
 const PER_PAGE = 60;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
