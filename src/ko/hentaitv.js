@@ -399,13 +399,6 @@ class DefaultExtension extends MProvider {
 
     baseSourcePreferences() {
         return [{
-            key: GEMINI_MODE_KEY,
-            checkBoxPreference: {
-                title: "Gemini 한국어 번역",
-                summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
-                value: true
-            }
-        }, {
             key: GEMINI_PREF_KEY,
             editTextPreference: {
                 title: "Gemini API Key",
@@ -413,6 +406,13 @@ class DefaultExtension extends MProvider {
                 value: "",
                 dialogTitle: "Gemini Key",
                 dialogMessage: "API 키를 입력하고 저장하세요."
+            }
+        }, {
+            key: GEMINI_MODE_KEY,
+            checkBoxPreference: {
+                title: "Gemini 한국어 번역",
+                summary: "영어 자막을 Gemini로 한국어 번역한 트랙을 만듭니다. 끄면 번역 요청을 보내지 않고 영어 자막만 표시합니다.",
+                value: true
             }
         }, {
             key: GEMINI_PREFETCH_KEY,
@@ -426,13 +426,6 @@ class DefaultExtension extends MProvider {
             checkBoxPreference: {
                 title: "번역 시 효과음·노래 줄 제거",
                 summary: "번역 전에 [sighs] 같은 효과음, 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
-                value: true
-            }
-        }, {
-            key: TC_PFX + "_server_mode",
-            checkBoxPreference: {
-                title: "자막 서버 저장",
-                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
                 value: true
             }
         }, {
@@ -452,6 +445,13 @@ class DefaultExtension extends MProvider {
                 value: "",
                 dialogTitle: "번역 서버 토큰",
                 dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요."
+            }
+        }, {       
+            key: TC_PFX + "_server_mode",
+            checkBoxPreference: {
+                title: "자막 서버 저장",
+                summary: "번역한 자막을 서버에 올리고, 같은 영상을 열 때 서버에서 먼저 받아 옵니다. 서버가 8초 안에 응답하지 않으면 건너뜁니다.",
+                value: true
             }
         }];
     }
