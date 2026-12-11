@@ -1027,7 +1027,7 @@ class DefaultExtension extends MProvider {
                 summary: "Gofile 또는 Bunkr 링크를 입력하세요.",
                 value: "",
                 dialogTitle: "링크 저장",
-                dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 세로 막대(|)와 항목 이름(선택)을 입력하세요. 예: https://gofile.io/d/XXXX | 내 비디오",
+                dialogMessage: "Gofile 또는 Bunkr 링크 뒤에 (|)와 이름을 입력하세요. 예: https://gofile.io/d/XXXX | 비디오",
             },
         }];
         var view = links.slice().reverse();
