@@ -4171,148 +4171,6 @@ class DefaultExtension extends MProvider {
   }
 
 getSourcePreferences() {
-    var byKey = {};
-    var addList = function (list) {
-      var arr = list || [];
-      for (var i = 0; i < arr.length; i++) {
-        var item = arr[i];
-        if (item && item.key) byKey[item.key] = item;
-      }
-    };
-
-    addList(this.baseSourcePreferences());
-    addList([
-      {
-        key: TC_PFX + "_drop_captions",
-        listPreference: {
-          title: "자막 번역 시 효과음·노래 줄 제거",
-          summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
-          valueIndex: 0,
-          entries: ["제거 (기본)", "그대로 번역"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_sub_server",
-        editTextPreference: {
-          title: "자막 서버 주소 (선택)",
-          summary: "같은 자막의 번역이 서버에 있으면 먼저 받아 옵니다. 번역한 자막을 서버에 올릴지는 아래 \'번역을 서버에 저장\'에서 정합니다. 비워 두면 서버를 사용하지 않습니다.",
-          value: "",
-          dialogTitle: "자막 서버 주소",
-          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다."
-        }
-      },
-      {
-        key: TC_PFX + "_ass_signs",
-        listPreference: {
-          title: "ASS 자막의 간판·노래 줄",
-          summary: "ASS 자막을 글자 자막으로 바꿀 때 간판(Sign), 오프닝/엔딩 가사, 크레딧처럼 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
-          valueIndex: 0,
-          entries: ["제외 (기본)", "포함"],
-          entryValues: ["drop", "keep"]
-        }
-      },
-      {
-        key: TC_PFX + "_ass_native",
-        listPreference: {
-          title: "ASS 원본 트랙 추가",
-          summary: "켜면 ASS로 받은 한국어 자막을 스타일·위치 그대로 플레이어에 넘기는 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요. 글꼴은 기기 기본 글꼴로 나옵니다.",
-          valueIndex: 0,
-          entries: ["켬 (기본)", "끔"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_sub_server_save",
-        listPreference: {
-          title: "번역을 서버에 저장",
-          summary: "켜면 Gemini로 번역한 자막을 자막 서버에 올려 두어, 다음에 같은 자막을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다. 서버 주소가 비어 있으면 아무 영향이 없습니다.",
-          valueIndex: 0,
-          entries: ["저장 (기본)", "저장 안 함"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_sub_server_token",
-        editTextPreference: {
-          title: "자막 서버 토큰 (선택)",
-          summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
-          value: "",
-          dialogTitle: "자막 서버 토큰",
-          dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요."
-        }
-      },
-      {
-        key: TC_PFX + "_extra_blogs",
-        listPreference: {
-          title: "Kairan / Csora 블로그도 검색",
-          summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다. 애니시아에 제작자가 등록되지 않은 작품도 찾을 수 있고, \'애니시아 제작자 검색 안 함\'일 때도 이 블로그는 확인합니다.",
-          valueIndex: 0,
-          entries: ["검색 (기본)", "검색 안 함"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_gemini_prefetch",
-        listPreference: {
-          title: "다음 화 자막 미리 번역",
-          summary: "한국어 자막이 없는 작품에서, 재생을 시작한 뒤 다음 화의 영어 자막을 뒤에서 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
-          valueIndex: 0,
-          entries: ["사용 (기본)", "사용 안 함"],
-          entryValues: ["on", "off"]
-        }
-      },
-      {
-        key: TC_PFX + "_jimaku",
-        listPreference: {
-          title: "Jimaku 일본어 자막 번역",
-          summary: "한국어 자막이 없을 때, Jimaku(jimaku.cc)에 일본어 자막이 있으면 영어 자막 대신 그것을 Gemini로 번역합니다. 영어 자막을 다시 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
-          valueIndex: 0,
-          entries: ["사용 (기본)", "사용 안 함"],
-          entryValues: ["on", "off"]
-        }
-      }
-    ]);
-
-    var desiredOrder = [
-      "reanime_base_url",
-      "reanime_title_lang",
-      "reanime_servers",
-      "reanime_audio_pref",
-      "reanime_anissia_mode",
-      TC_PFX + "_extra_blogs",
-      TC_PFX + "_jimaku",
-      "reanime_gemini_mode",
-      "reanime_gemini_api_key",
-      TC_PFX + "_gemini_prefetch",
-      TC_PFX + "_drop_captions",
-      TC_PFX + "_ass_signs",
-      TC_PFX + "_ass_native",
-      TC_PFX + "_sub_server",
-      TC_PFX + "_sub_server_save",
-      TC_PFX + "_sub_server_token"
-    ];
-
-    var ordered = [];
-    for (var k = 0; k < desiredOrder.length; k++) {
-      var key = desiredOrder[k];
-      if (byKey[key]) {
-        ordered.push(byKey[key]);
-        delete byKey[key];
-      }
-    }
-    var restKeys = Object.keys(byKey);
-    for (var r = 0; r < restKeys.length; r++) {
-      ordered.push(byKey[restKeys[r]]);
-    }
-    return ordered;
-  }
-
-  dropCaptionsEnabled() {
-    try { return String(this.getPreference(TC_PFX + "_drop_captions") || "") !== "off"; } catch (e) { return true; }
-  }
-
-  baseSourcePreferences() {
     return [
       {
         key: "reanime_base_url",
@@ -4346,6 +4204,22 @@ getSourcePreferences() {
         }
       },
       {
+        key: "reanime_audio_pref",
+        listPreference: {
+          title: "선호 오디오 트랙",
+          summary: "재생할 오디오 우선순위를 선택합니다. 두 트랙을 모두 선택하면 첫 번째 트랙이 자동 재생되며 " +
+            "플레이어에서 다른 트랙으로 전환할 수 있습니다. '전용' 옵션은 로딩 속도가 더 빠릅니다.",
+          valueIndex: 0,
+          entries: [
+            "원어(자막) 우선 (원어 재생, 영어 더빙 백업)",
+            "영어 더빙 우선 (더빙 재생, 원어 백업)",
+            "원어(자막) 전용",
+            "영어 더빙 전용"
+          ],
+          entryValues: ["sub_dub", "dub_sub", "sub", "dub"]
+        }
+      },
+      {
         key: "reanime_anissia_mode",
         listPreference: {
           title: "애니시아 한국어 자막",
@@ -4354,6 +4228,26 @@ getSourcePreferences() {
           valueIndex: 0,
           entries: ["사용 (기본)", "사용 + 실패 시 진단 자막 표시", "애니시아 제작자 검색 안 함"],
           entryValues: ["on", "debug", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_extra_blogs",
+        listPreference: {
+          title: "Kairan / Csora 블로그도 검색",
+          summary: "애니시아 조회와 동시에 한국어 자막 블로그 Kairan·Csora에서도 같은 작품을 찾아보고, 먼저 찾는 쪽을 사용합니다. 애니시아에 제작자가 등록되지 않은 작품도 찾을 수 있고, '애니시아 제작자 검색 안 함'일 때도 이 블로그는 확인합니다.",
+          valueIndex: 0,
+          entries: ["검색 (기본)", "검색 안 함"],
+          entryValues: ["on", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_jimaku",
+        listPreference: {
+          title: "Jimaku 일본어 자막 번역",
+          summary: "한국어 자막이 없을 때, Jimaku(jimaku.cc)에 일본어 자막이 있으면 영어 자막 대신 그것을 Gemini로 번역합니다. 영어 자막을 다시 번역하는 것보다 품질이 좋은 경우가 많습니다. 영상과 시간이 맞지 않거나 없으면 영어 자막을 번역합니다.",
+          valueIndex: 0,
+          entries: ["사용 (기본)", "사용 안 함"],
+          entryValues: ["on", "off"]
         }
       },
       {
@@ -4377,19 +4271,73 @@ getSourcePreferences() {
         }
       },
       {
-        key: "reanime_audio_pref",
+        key: TC_PFX + "_gemini_prefetch",
         listPreference: {
-          title: "선호 오디오 트랙",
-          summary: "재생할 오디오 우선순위를 선택합니다. 두 트랙을 모두 선택하면 첫 번째 트랙이 자동 재생되며 " +
-            "플레이어에서 다른 트랙으로 전환할 수 있습니다. '전용' 옵션은 로딩 속도가 더 빠릅니다.",
+          title: "다음 화 자막 미리 번역",
+          summary: "한국어 자막이 없는 작품에서, 재생을 시작한 뒤 다음 화의 영어 자막을 뒤에서 미리 Gemini로 번역해 둡니다. Gemini 사용량(요청 수)이 늘 수 있고, 429로 쉬는 중이면 하지 않습니다.",
           valueIndex: 0,
-          entries: [
-            "원어(자막) 우선 (원어 재생, 영어 더빙 백업)",
-            "영어 더빙 우선 (더빙 재생, 원어 백업)",
-            "원어(자막) 전용",
-            "영어 더빙 전용"
-          ],
-          entryValues: ["sub_dub", "dub_sub", "sub", "dub"]
+          entries: ["사용 (기본)", "사용 안 함"],
+          entryValues: ["on", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_drop_captions",
+        listPreference: {
+          title: "자막 번역 시 효과음·노래 줄 제거",
+          summary: "번역 전에 [sighs] 같은 효과음(줄 맨 앞/끝의 짧은 괄호만), 화자 표시(SAKURA:), 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 뺍니다. 번역할 줄이 줄어 더 빠르고, 이미 열어 본 자막에는 앱을 다시 켠 뒤 적용됩니다.",
+          valueIndex: 0,
+          entries: ["제거 (기본)", "그대로 번역"],
+          entryValues: ["on", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_ass_signs",
+        listPreference: {
+          title: "ASS 자막의 간판·노래 줄",
+          summary: "ASS 자막을 글자 자막으로 바꿀 때 간판(Sign), 오프닝/엔딩 가사, 크레딧처럼 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 일부는 남을 수 있습니다. 아래 'ASS 원본' 트랙에는 영향이 없습니다.",
+          valueIndex: 0,
+          entries: ["제외 (기본)", "포함"],
+          entryValues: ["drop", "keep"]
+        }
+      },
+      {
+        key: TC_PFX + "_ass_native",
+        listPreference: {
+          title: "ASS 원본 트랙 추가",
+          summary: "켜면 ASS로 받은 한국어 자막을 스타일·위치 그대로 플레이어에 넘기는 트랙('… [ASS]')을 함께 만들고 맨 앞에 둡니다. 글자만 나오는 일반 트랙도 그대로 있으니, ASS 트랙이 안 보이면 일반 트랙을 선택하세요. 글꼴은 기기 기본 글꼴로 나옵니다.",
+          valueIndex: 0,
+          entries: ["켬 (기본)", "끔"],
+          entryValues: ["on", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_sub_server",
+        editTextPreference: {
+          title: "자막 서버 주소 (선택)",
+          summary: "같은 자막의 번역이 서버에 있으면 먼저 받아 옵니다. 번역한 자막을 서버에 올릴지는 아래 '번역을 서버에 저장'에서 정합니다. 비워 두면 서버를 사용하지 않습니다.",
+          value: "",
+          dialogTitle: "자막 서버 주소",
+          dialogMessage: "http:// 또는 https:// 로 시작하는 서버 주소를 입력하세요. 비워 두면 서버를 사용하지 않습니다."
+        }
+      },
+      {
+        key: TC_PFX + "_sub_server_save",
+        listPreference: {
+          title: "번역을 서버에 저장",
+          summary: "켜면 Gemini로 번역한 자막을 자막 서버에 올려 두어, 다음에 같은 자막을 열 때(다른 기기 포함) 번역 없이 서버에서 받아 옵니다. 끄면 서버에서 받아 오기만 하고 올리지는 않습니다. 서버 주소가 비어 있으면 아무 영향이 없습니다.",
+          valueIndex: 0,
+          entries: ["저장 (기본)", "저장 안 함"],
+          entryValues: ["on", "off"]
+        }
+      },
+      {
+        key: TC_PFX + "_sub_server_token",
+        editTextPreference: {
+          title: "자막 서버 토큰 (선택)",
+          summary: "서버가 인증을 요구할 때만 입력합니다. 이 서버로만 전송됩니다.",
+          value: "",
+          dialogTitle: "자막 서버 토큰",
+          dialogMessage: "서버에 설정한 토큰을 입력하세요. 필요 없으면 비워 두세요."
         }
       }
     ];
