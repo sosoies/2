@@ -4,7 +4,7 @@ const mangayomiSources = [
         "lang": "ko",
         "baseUrl": "https://chaturbate.com",
         "apiUrl": "",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://chaturbate.com,
+        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://chaturbate.com",
         "typeSource": "single",
         "isNsfw": true,
         "itemType": 1,
