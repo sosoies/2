@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://ci.me",
     "apiUrl": "",
     "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
-    "version": "1.0.7",
+    "version": "1.0.10",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -329,6 +329,25 @@ class DefaultExtension extends MProvider {
         // 기본은 프록시 없이 직접 재생(시간 이동과 이어받기를 플레이어가 직접 처리). 프록시 방식은 맨 뒤에 따로 둔다
         const viaDirect = { url: m3u8, originalUrl: m3u8, quality: "자동 (직접 재생)", headers: headers, subtitles: [] };
         const out = [viaDirect];
+        // 시간 이동용: TYPE을 VOD로 바꾼 재생목록(실험적)
+        let convert = false;
+        try { convert = !!new SharedPreferences().get("vod_convert2"); } catch (e) { convert = false; }
+        if (convert) try {
+            const mr0 = await new Client().get(m3u8, headers);
+            const ls0 = String(mr0.body).split(/\r?\n/);
+            const found = [];
+            for (let i = 0; i < ls0.length; i++) {
+                if (ls0[i].indexOf("#EXT-X-STREAM-INF:") !== 0 || !ls0[i + 1]) continue;
+                const res = /RESOLUTION=\d+x(\d+)/.exec(ls0[i]);
+                found.push({ h: res ? Number(res[1]) : 0, url: this.resolveUrl(m3u8, ls0[i + 1].trim()) });
+            }
+            found.sort((a, b) => b.h - a.h);
+            if (!found.length) found.push({ h: 0, url: m3u8 });
+            for (const f of found.slice(0, 3)) {
+                const du = await this.convertPlaylist(f.url, headers);
+                out.push({ url: du, originalUrl: f.url, quality: (f.h ? f.h + "p" : "자동") + " · 시간이동용", headers: headers, subtitles: [] });
+            }
+        } catch (e) {}
         // 화질별 목록(선택 사항). 각 항목마다 프록시를 만들면 로딩이 느려져서, 이 목록은 프록시 없이 직접 재생한다
         let showVariants = true;
         try { showVariants = !!new SharedPreferences().get("vod_variants2"); } catch (e) { showVariants = true; }
@@ -363,6 +382,53 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
+    resolveUrl(base, u) {
+        if (/^https?:\/\//i.test(u)) return u;
+        if (u.charAt(0) === "/") return /^(https?:\/\/[^\/]+)/.exec(base)[1] + u;
+        return base.replace(/[?#].*$/, "").replace(/\/[^\/]*$/, "/") + u;
+    }
+
+    b64(str) {
+        const T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const parts = [];
+        let chunk = "";
+        for (let i = 0; i < str.length; i += 3) {
+            const a = str.charCodeAt(i) & 255;
+            const b = i + 1 < str.length ? str.charCodeAt(i + 1) & 255 : NaN;
+            const c = i + 2 < str.length ? str.charCodeAt(i + 2) & 255 : NaN;
+            chunk += T.charAt(a >> 2) + T.charAt(((a & 3) << 4) | ((isNaN(b) ? 0 : b) >> 4))
+                + (isNaN(b) ? "=" : T.charAt(((b & 15) << 2) | ((isNaN(c) ? 0 : c) >> 6)))
+                + (isNaN(c) ? "=" : T.charAt(c & 63));
+            if (chunk.length > 8192) { parts.push(chunk); chunk = ""; }
+        }
+        parts.push(chunk);
+        return parts.join("");
+    }
+
+    // 재생목록이 TYPE=EVENT(라이브 녹화 형식)라서 플레이어가 시간 이동을 못 하는 경우를 위해,
+    // 조각 주소를 절대 주소로 바꾸고 TYPE을 VOD로 고친 재생목록을 data: 주소로 만든다
+    async convertPlaylist(mediaUrl, headers) {
+        const r = await new Client().get(mediaUrl, headers);
+        if (r.statusCode !== 200) throw new Error("재생목록 HTTP " + r.statusCode);
+        const lines = String(r.body).split(/\r?\n/);
+        const out = [];
+        let hasType = false;
+        for (let line of lines) {
+            if (line.indexOf("#EXT-X-PLAYLIST-TYPE") === 0) { out.push("#EXT-X-PLAYLIST-TYPE:VOD"); hasType = true; continue; }
+            if (line.charAt(0) === "#") {
+                line = line.replace(/URI="([^"]+)"/g, (m, u) => 'URI="' + this.resolveUrl(mediaUrl, u) + '"');
+                out.push(line);
+            } else if (line) {
+                out.push(this.resolveUrl(mediaUrl, line));
+            }
+            if (line === "#EXT-X-TARGETDURATION" || /^#EXT-X-TARGETDURATION/.test(line)) {
+                if (!hasType) { out.push("#EXT-X-PLAYLIST-TYPE:VOD"); hasType = true; }
+            }
+        }
+        if (out.indexOf("#EXT-X-ENDLIST") < 0) out.push("#EXT-X-ENDLIST");
+        return "data:application/vnd.apple.mpegurl;base64," + this.b64(out.join("\n") + "\n");
+    }
+
     // 다시보기가 중간에 멈추는 원인을 찾기 위한 진단 (설정에서 켜면 재생 대신 결과를 오류창으로 보여 준다)
     async diagnoseVod(m3u8, headers) {
         const note = [];
@@ -391,6 +457,14 @@ class DefaultExtension extends MProvider {
             const map = /#EXT-X-MAP:URI="([^"]+)"/.exec(pr.body);
             note.push("조각 " + segs.length + "개" + (map ? " MAP" : "") + (pr.body.indexOf("#EXT-X-BYTERANGE") >= 0 ? " BYTERANGE" : "")
                 + (pr.body.indexOf("#EXT-X-ENDLIST") >= 0 ? " ENDLIST" : " (ENDLIST 없음)"));
+            const body = String(pr.body);
+            const cnt = re => (body.match(re) || []).length;
+            const durs = (body.match(/#EXTINF:([0-9.]+)/g) || []).map(x => Number(x.slice(8)));
+            const tag = n => { const m = new RegExp("#" + n + ":?([^\\r\\n]*)").exec(body); return m ? m[1].slice(0, 20) : "-"; };
+            note.push("태그 VERSION=" + tag("EXT-X-VERSION") + " TYPE=" + tag("EXT-X-PLAYLIST-TYPE") + " TARGET=" + tag("EXT-X-TARGETDURATION")
+                + " DISCONT=" + cnt(/#EXT-X-DISCONTINUITY/g) + " GAP=" + cnt(/#EXT-X-GAP/g) + " DATETIME=" + cnt(/#EXT-X-PROGRAM-DATE-TIME/g)
+                + " INDEP=" + cnt(/#EXT-X-INDEPENDENT-SEGMENTS/g) + " 조각길이 " + (durs.length ? Math.min.apply(null, durs).toFixed(2) + "~" + Math.max.apply(null, durs).toFixed(2) : "-")
+                + " 합계 " + Math.round(durs.reduce((a, b) => a + b, 0) / 60) + "분");
             if (segs.length) {
                 const pick = [["첫", 0], ["중간", Math.floor(segs.length / 2)], ["끝", segs.length - 1]];
                 const r = [];
@@ -426,6 +500,14 @@ class DefaultExtension extends MProvider {
                 switchPreferenceCompat: {
                     title: "다시보기 진단 (문제 확인용)",
                     summary: "켜면 재생 대신 진단 결과를 오류창으로 보여 줍니다. 확인 후 꺼 주세요",
+                    value: false
+                }
+            },
+            {
+                key: "vod_convert2",
+                switchPreferenceCompat: {
+                    title: "다시보기 시간이동용 화질 추가 (실험, 재생 안 될 수 있음)",
+                    summary: "앱이 data 주소를 못 받으면 재생되지 않습니다 (기본: 꺼짐)",
                     value: false
                 }
             },
@@ -467,4 +549,4 @@ class DefaultExtension extends MProvider {
             }
         ];
     }
-}
+            }
