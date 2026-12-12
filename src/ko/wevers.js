@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://weverse.io",
     "apiUrl": "https://global.apis.naver.com/weverse/wevweb",
     "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=weverse.io",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -89,7 +89,7 @@ class DefaultExtension extends MProvider {
     }
 
     getHeaders(url) {
-        return { "User-Agent": _UA, "Referer": _BASE_URL + "/", "Origin": _BASE_URL };
+        return { "User-Agent": _UA, "Referer": _BASE_URL + "/" };
     }
 
     _sign(path, params, key) {
@@ -104,6 +104,7 @@ class DefaultExtension extends MProvider {
 
     _apiHeaders() {
         const h = this.getHeaders();
+        h["Origin"] = _BASE_URL;
         h["Accept"] = "application/json, text/plain, */*";
         h["WEV-device-Id"] = "1";
         h["WEV-wdm-v2"] = "off";
@@ -244,25 +245,69 @@ class DefaultExtension extends MProvider {
         return found.length ? found[0].url : "";
     }
 
-    async _communityImage(code) {
-        try {
-            const j = await this._getJson("/community/v1.0/communityIdUrlPathByUrlPathArtistCode", { keyword: code });
-            const raw = JSON.stringify(j || {});
-            const m = raw.match(/"(?:profileImageUrl|avatarUrl|coverImageUrl|bannerImageUrl|thumb(?:nail)?Url|imageUrl)"\s*:\s*"([^"]+)"/i);
-            const u = this._normUrl(m && m[1]);
-            if (u) return u;
-        } catch (e) { /* 다음 방법으로 대체 */ }
+    _thumb(post) {
+        const ext = (post && post.extension) || {};
+        const v = ext.video || {};
+        const mi = ext.mediaInfo || {};
+        const t = mi.thumbnail;
+        return this._normUrl(v.thumb) || this._normUrl(t && t.url) || this._normUrl(t) ||
+            this._postThumbnail(post, v);
+    }
 
-        try {
-            const client = new Client();
-            const res = await client.get(_BASE_URL + "/" + code, this.getHeaders());
-            const html = String(res.body || "");
-            const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
-                || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
-            const u = this._normUrl(og && og[1]);
-            if (u) return u;
-        } catch (e) { /* 실패 시 빈 문자열 */ }
+    async _onAir(communityId) {
+        const j = await this._getJson("/post/v1.0/community-" + communityId + "/liveTab", {
+            fields: "onAirLivePosts.fieldSet(postsV1).limit(10),reservedLivePosts.fieldSet(postsV1).limit(10)"
+        });
+        const posts = (j && j.onAirLivePosts && j.onAirLivePosts.data) || [];
+        return posts.filter(p => {
+            const st = p.extension && p.extension.video && p.extension.video.status;
+            return p.postId && (!st || st === "ONAIR");
+        });
+    }
 
+    _findImage(obj, re, depth) {
+        if (!obj || typeof obj !== "object" || depth > 4) return "";
+        for (const k in obj) {
+            if (!re.test(k)) continue;
+            const v = obj[k];
+            const u = this._normUrl(v && typeof v === "object" ? (v.url || v.imageUrl) : v);
+            if (u) return u;
+        }
+        for (const k in obj) {
+            if (/author|member|post/i.test(k)) continue;
+            const u = this._findImage(obj[k], re, depth + 1);
+            if (u) return u;
+        }
+        return "";
+    }
+
+    // 표지: 커뮤니티 로고(프로필) → 공식 계정 프사 → 아티스트 프사. 영상 섬네일은 쓰지 않음
+    async _communityImage(code, communityId) {
+        const logo = /^(logoImage|logoImageUrl|logoUrl|profileImageUrl)$/i;
+        const notes = [];
+        this._imgNote = "";
+        try {
+            const id = communityId || (await this._community(code)).id;
+            try {
+                const c = await this._getJson("/community/v1.0/community-" + id, { fieldSet: "communityHomeV1" });
+                const u = this._findImage(c, logo, 0);
+                if (u) return u;
+                notes.push("커뮤니티 키[" + Object.keys(c || {}).join(",") + "]");
+            } catch (e) { notes.push(String(e && e.message ? e.message : e).substring(0, 80)); }
+
+            const j = await this._getJson("/post/v1.0/community-" + id + "/liveTabPosts",
+                { fieldSet: "postsV1", pagingType: "CURSOR", limit: "20" });
+            const posts = (j && j.data) || [];
+            for (const p of posts) {
+                const u = this._findImage(p.community, logo, 0);
+                if (u) return u;
+            }
+            const authors = posts.map(p => p.author).filter(a => a && this._normUrl(a.profileImageUrl));
+            const best = authors.find(a => a.hasOfficialMark) || authors[0];
+            if (best) return this._normUrl(best.profileImageUrl);
+            if (posts[0]) notes.push("author 키[" + Object.keys(posts[0].author || {}).join(",") + "]");
+        } catch (e) { notes.push(String(e && e.message ? e.message : e).substring(0, 80)); }
+        this._imgNote = "프로필 사진을 찾지 못함: " + notes.join(" | ") + " · ";
         return "";
     }
 
@@ -280,17 +325,15 @@ class DefaultExtension extends MProvider {
 
     async _resolveCard(artist) {
         const code = typeof artist === "string" ? artist : artist.code;
-        const name = typeof artist === "string" ? "" : (artist.name || "");
-        let img = typeof artist === "string" ? "" : (artist.imageUrl || "");
-        if (!img) {
-            img = await this._communityImage(code);
-            if (img && typeof artist === "object") {
-                const list = this._storedList();
-                const idx = list.findIndex(x => x.code === code);
-                if (idx >= 0) {
-                    list[idx].imageUrl = img;
-                    this._write("weverse_artists", JSON.stringify(list));
-                }
+        const saved = this._storedList().find(x => x.code === code) || {};
+        const name = saved.name || "";
+        const img = saved.manual || (await this._communityImage(code)) || saved.avatar || "";
+        if (img && !saved.manual && img !== saved.avatar) {
+            const list = this._storedList();
+            const idx = list.findIndex(x => x.code === code);
+            if (idx >= 0) {
+                list[idx].avatar = img;
+                this._write("weverse_artists", JSON.stringify(list));
             }
         }
         return this._card(code, name, img);
@@ -322,23 +365,25 @@ class DefaultExtension extends MProvider {
     _storedList() {
         let list = null;
         try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
-        if (!Array.isArray(list)) list = [{ code: "hebi", name: "", imageUrl: "" }];
+        if (!Array.isArray(list)) list = [{ code: "hebi", name: "" }];
         return list.map(a => ({
             code: a.code,
             name: a.name || "",
-            imageUrl: a.imageUrl || ""
+            avatar: a.avatar || "",
+            manual: a.manual || ""
         }));
     }
     _parseAdd(text) {
         const out = [];
         String(text || "").split(/[\n,;]+/).forEach(part => {
-            const bar = part.indexOf("|");
-            const left = (bar >= 0 ? part.substring(0, bar) : part).trim();
-            const name = bar >= 0 ? part.substring(bar + 1).trim().substring(0, 40) : "";
+            const bits = part.split("|");
+            const left = bits[0].trim();
+            const name = (bits[1] || "").trim().substring(0, 40);
+            const manual = this._normUrl(bits[2] || "");
             if (!left) return;
             const m = left.match(/weverse\.io\/([^\/?#\s]+)/i);
             const code = (m ? m[1] : left).trim().toLowerCase();
-            if (/^[a-z0-9._-]+$/.test(code)) out.push({ code: code, name: name, imageUrl: "" });
+            if (/^[a-z0-9._-]+$/.test(code)) out.push({ code: code, name: name, avatar: "", manual: manual });
         });
         return out;
     }
@@ -372,7 +417,8 @@ class DefaultExtension extends MProvider {
                 const i = list.findIndex(x => x.code === a.code);
                 if (i >= 0) {
                     a.name = a.name || list[i].name;
-                    a.imageUrl = a.imageUrl || list[i].imageUrl || "";
+                    a.avatar = list[i].avatar || "";
+                    a.manual = a.manual || list[i].manual || "";
                     list.splice(i, 1);
                 }
                 list.push(a);
@@ -387,13 +433,8 @@ class DefaultExtension extends MProvider {
     async getPopular(page) {
         if (page > 1) return { list: [], hasNextPage: false };
         const syncList = this._sync();
-        const stored = this._storedList();
-        const merged = syncList.map(a => {
-            const found = stored.find(s => s.code === a.code);
-            return Object.assign({}, a, { imageUrl: (found && found.imageUrl) || a.imageUrl || "" });
-        });
         const cards = [];
-        for (const a of merged) {
+        for (const a of syncList) {
             cards.push(await this._resolveCard(a));
         }
         return { list: cards, hasNextPage: false };
@@ -413,7 +454,10 @@ class DefaultExtension extends MProvider {
         const code = this._codeFromLink(url);
         const tab = "live";
         const com = await this._community(code);
-        const imageUrl = await this._communityImage(code);
+        const saved = this._storedList().find(x => x.code === code) || {};
+        this._imgNote = "";
+        const imageUrl = saved.manual || (await this._communityImage(code, com.id)) || saved.avatar || "";
+        const imgNote = this._imgNote;
         const chapters = [];
         const seen = {};
         let skipped = 0, pages = 0, total = 0;
@@ -443,7 +487,7 @@ class DefaultExtension extends MProvider {
                 if (seen[p.postId]) continue;
                 seen[p.postId] = true;
                 const v = vid || {};
-                const thumbnail = this._postThumbnail(p, v);
+                const thumbnail = this._thumb(p);
                 chapters.push({
                     name: (p.title || (ext.mediaInfo && ext.mediaInfo.title) || v.title || p.postId),
                     url: JSON.stringify({ postId: p.postId, videoId: v.videoId || "", infra: v.infraVideoId || "", tab: tab }),
@@ -460,11 +504,37 @@ class DefaultExtension extends MProvider {
         chapters.sort((a, b) => (Number(b.dateUpload) || 0) - (Number(a.dateUpload) || 0));
         const n = chapters.length;
         chapters.forEach((c, i) => { c.name = (n - i) + "화 " + c.name; });
+
+        // 방송 중인 라이브는 별도 API 에서 가져와 맨 위에 둠
+        let liveNote = "";
+        try {
+            const live = await this._onAir(com.id);
+            const rows = live.map((p, i) => {
+                const v = (p.extension && p.extension.video) || {};
+                const thumbnail = this._thumb(p);
+                // url 형식은 지난 영상과 같게 유지 (방송 종료 후에도 같은 회차로 인식)
+                return {
+                    name: (n + live.length - i) + "화 🔴 LIVE " + (p.title || v.title || p.postId),
+                    url: JSON.stringify({ postId: p.postId, videoId: v.videoId || "", infra: v.infraVideoId || "", tab: tab }),
+                    dateUpload: String(v.onAirStartAt || p.publishedAt || p.createdAt || Date.now()),
+                    scanlator: "방송 중",
+                    thumbnailUrl: thumbnail,
+                    imageUrl: thumbnail
+                };
+            });
+            const ids = live.map(p => p.postId);
+            const rest = chapters.filter(c => ids.indexOf(JSON.parse(c.url).postId) < 0);
+            chapters.length = 0;
+            rows.concat(rest).forEach(c => chapters.push(c));
+            if (live.length) liveNote = "🔴 지금 방송 중 · ";
+        } catch (e) {
+            liveNote = "방송 중 여부 확인 실패(" + String(e && e.message ? e.message : e).substring(0, 120) + ") · ";
+        }
         return {
             name: code,
             link: this._linkFor(code),
             imageUrl: imageUrl,
-            description: "Weverse " + code + " 라이브" + " (공개 영상만 재생됩니다) · 게시글 " + total + "개 중 영상 " + chapters.length + "개, 영상 아님 " + skipped + "개 제외 (" + pages + "페이지)",
+            description: liveNote + imgNote + "Weverse " + code + " 라이브" + " (공개 영상만 재생됩니다) · 게시글 " + total + "개 중 영상 " + chapters.length + "개, 영상 아님 " + skipped + "개 제외 (" + pages + "페이지)",
             author: code,
             genre: ["Weverse"],
             status: 5,
@@ -477,6 +547,23 @@ class DefaultExtension extends MProvider {
         try { info = JSON.parse(url); } catch (e) { throw new Error("잘못된 회차 주소입니다"); }
         if (!info.videoId && !info.postId) throw new Error("재생할 영상 ID가 없습니다");
         const headers0 = { "User-Agent": _UA, "Referer": _BASE_URL + "/" };
+        let post = null;
+        if (info.postId) {
+            const path = "/post/v1.0/post-" + info.postId;
+            const tries = String(this._pref("access_token") || "").trim() ? [path] : [path + "/preview", path];
+            for (const pth of tries) {
+                try { post = await this._getJson(pth, { fieldSet: "postV1" }); break; } catch (e) { info._perr = String(e && e.message ? e.message : e); }
+            }
+        }
+        const pv = (post && post.extension && post.extension.video) || {};
+        if (pv.videoId) info.videoId = pv.videoId;
+        if (pv.infraVideoId) info.infra = pv.infraVideoId;
+        info._vkeys = Object.keys(pv).join(",");
+        if (pv.type === "LIVE") {
+            if (pv.status === "ONAIR") return this._liveVideos(info.videoId, headers0);
+            if (pv.status === "STANDBY" || pv.status === "DELAY") throw new Error("아직 시작하지 않은 라이브입니다");
+            if (pv.status === "DONE") throw new Error("방송이 끝났고 다시보기가 아직 올라오지 않았습니다");
+        }
         if (info.tab === "live" && info.postId) {
             try {
                 const lj = await this._getJson("/video/v1.2/lives/" + info.postId + "/playInfo", { "preview.format": "json" });
@@ -494,15 +581,6 @@ class DefaultExtension extends MProvider {
             } catch (e) { /* 아래 VOD 방식으로 계속 */ }
         }
         if (!info.videoId) throw new Error("라이브 재생 주소를 찾지 못했습니다 — 멤버십 전용이거나 아직 다시보기가 없는 영상일 수 있습니다");
-        if (!info.infra && info.postId) {
-            try {
-                const pj = await this._getJson("/post/v1.0/post-" + info.postId, { fieldSet: "postV1" });
-                const pv = (pj.extension && (pj.extension.video || pj.extension.videoLive || pj.extension.live)) || {};
-                if (pv.infraVideoId) info.infra = pv.infraVideoId;
-                if (pv.videoId) info.videoId = pv.videoId;
-                info._vkeys = Object.keys(pv).join(",");
-            } catch (e) { info._perr = String(e && e.message ? e.message : e); }
-        }
         const inKeyJson = await this._getJson("/video/v1.1/vod/" + info.videoId + "/inKey", { preview: "false" }, true);
         const inKey = inKeyJson && inKeyJson.inKey;
         if (!inKey) throw new Error("재생 키를 받지 못했습니다 — 멤버십 전용이거나 로그인이 필요한 영상일 수 있습니다");
@@ -558,6 +636,21 @@ class DefaultExtension extends MProvider {
         return videos;
     }
 
+    async _liveVideos(videoId, headers) {
+        let j;
+        try {
+            j = await this._getJson("/video/v1.3/lives/" + videoId + "/playInfo",
+                { "preview.format": "json", "preview.version": "v2" });
+        } catch (e) {
+            throw new Error("라이브 정보를 받지 못했습니다. 로그인 쿠키(we2_access_token)를 확인하세요. " + String(e && e.message ? e.message : e));
+        }
+        let lip = j && j.lipPlayback;
+        if (typeof lip === "string") { try { lip = JSON.parse(lip); } catch (e) { lip = null; } }
+        const hls = ((lip && lip.media) || []).filter(m => m && m.protocol === "HLS" && m.path);
+        if (!hls.length) throw new Error("라이브 재생 주소가 없습니다. 멤버십 전용이거나 DRM 방송일 수 있습니다");
+        return hls.map((m, i) => ({ url: m.path, originalUrl: m.path, quality: "LIVE " + (m.mediaId || i + 1), headers: headers }));
+    }
+
     getSourcePreferences() {
         try {
             return this._buildPrefs();
@@ -591,7 +684,7 @@ class DefaultExtension extends MProvider {
         const prefs = [
             { key: this._addKey(), editTextPreference: {
                 title: "➕ 아티스트 추가",
-                summary: "위버스 주소 또는 코드를 입력하세요.",
+                summary: "위버스 주소 또는 코드. 표지를 직접 지정: 코드|이름|이미지주소",
                 value: "",
                 dialogTitle: "아티스트 추가",
                 dialogMessage: "예: https://weverse.io/xxx"
@@ -618,4 +711,4 @@ class DefaultExtension extends MProvider {
             } }
         ]);
     }
-}
+                }
