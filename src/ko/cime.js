@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://ci.me",
     "apiUrl": "",
     "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -312,19 +312,14 @@ class DefaultExtension extends MProvider {
         try { diag = !!new SharedPreferences().get("vod_diag"); } catch (e) { diag = false; }
         if (diag) throw new Error(await this.diagnoseVod(m3u8, headers));
 
-        let direct = false;
-        try { direct = !!new SharedPreferences().get("vod_direct"); } catch (e) { direct = false; }
-        const make = async (u, label) => direct
-            ? { url: u, originalUrl: u, quality: label, headers: headers, subtitles: [] }
-            : await this.hlsVideo(u, headers, label);
-
-        // 두 방식을 모두 내놓는다: 프록시 경유 / 직접 재생(설정에서 직접 재생을 켜면 직접 재생이 먼저)
-        const viaProxy = await this.hlsVideo(m3u8, headers, "자동 (프록시)");
+        let useProxy = false;
+        try { useProxy = !!new SharedPreferences().get("vod_use_proxy"); } catch (e) { useProxy = false; }
+        // 기본은 프록시 없이 직접 재생(시간 이동과 이어받기를 플레이어가 직접 처리). 프록시 방식은 맨 뒤에 따로 둔다
         const viaDirect = { url: m3u8, originalUrl: m3u8, quality: "자동 (직접 재생)", headers: headers, subtitles: [] };
-        const out = direct ? [viaDirect, viaProxy] : [viaProxy, viaDirect];
+        const out = [viaDirect];
         // 화질별 목록(선택 사항). 각 항목마다 프록시를 만들면 로딩이 느려져서, 이 목록은 프록시 없이 직접 재생한다
-        let showVariants = false;
-        try { showVariants = !!new SharedPreferences().get("vod_variants"); } catch (e) { showVariants = false; }
+        let showVariants = true;
+        try { showVariants = !!new SharedPreferences().get("vod_variants2"); } catch (e) { showVariants = true; }
         if (showVariants) try {
             const mr = await new Client().get(m3u8, headers);
             if (mr.statusCode === 200 && mr.body.indexOf("#EXT-X-STREAM-INF") >= 0) {
@@ -348,6 +343,10 @@ class DefaultExtension extends MProvider {
                     out.push({ url: v.url, originalUrl: v.url, quality: label, headers: headers, subtitles: [] });
                 }
             }
+        } catch (e) {}
+        try {
+            const viaProxy = await this.hlsVideo(m3u8, headers, "자동 (프록시)");
+            if (useProxy) out.unshift(viaProxy); else out.push(viaProxy);
         } catch (e) {}
         return out;
     }
@@ -419,18 +418,18 @@ class DefaultExtension extends MProvider {
                 }
             },
             {
-                key: "vod_variants",
+                key: "vod_variants2",
                 switchPreferenceCompat: {
                     title: "다시보기 화질 목록 표시",
-                    summary: "화질을 직접 고르고 싶을 때 (프록시 없이 직접 재생, 기본: 꺼짐)",
-                    value: false
+                    summary: "화질을 직접 고를 수 있게 합니다 (기본: 켜짐)",
+                    value: true
                 }
             },
             {
-                key: "vod_direct",
+                key: "vod_use_proxy",
                 switchPreferenceCompat: {
-                    title: "다시보기 프록시 끄기",
-                    summary: "시간 이동 때 버퍼링이 심하면 켜 보세요 (기본: 꺼짐)",
+                    title: "다시보기에 앱 프록시 먼저 사용",
+                    summary: "기본은 직접 재생. 직접 재생이 안 될 때만 켜세요 (기본: 꺼짐)",
                     value: false
                 }
             },
@@ -456,4 +455,4 @@ class DefaultExtension extends MProvider {
             }
         ];
     }
-}
+                    }
