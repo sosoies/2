@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://ci.me",
     "apiUrl": "",
     "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
-    "version": "1.0.0",
+    "version": "1.0.5",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -77,9 +77,25 @@ class DefaultExtension extends MProvider {
             const name = String(it.channel.name || slug);
             if (q && (name + " " + slug + " " + (it.title || "")).toLowerCase().indexOf(q) < 0) continue;
             seen[slug] = 1;
+            this.remember(slug, name);
             list.push({ name: name + (it.isAdult ? " 🔞" : ""), link: slug, imageUrl: this.img(it.imageUrl) });
         }
         return list;
+    }
+
+    known() {
+        try { return JSON.parse(new SharedPreferences().getString("known_channels", "{}")) || {}; } catch (e) { return {}; }
+    }
+
+    remember(slug, name) {
+        try {
+            const k = this.known();
+            if (k[slug] === name) return;
+            k[slug] = name;
+            const keys = Object.keys(k);
+            if (keys.length > 500) delete k[keys[0]];
+            new SharedPreferences().setString("known_channels", JSON.stringify(k));
+        } catch (e) {}
     }
 
     img(u) { return typeof u === "string" && /^https?:\/\//i.test(u) ? u : ""; }
@@ -116,9 +132,43 @@ class DefaultExtension extends MProvider {
             const slug = this.cleanSlug(q);
             return { list: [{ name: "@" + slug, link: slug, imageUrl: "" }], hasNextPage: false };
         }
-        const a = await this.getJson(this.base + "/api/app/lives?sort=POPULAR", this.base + "/");
-        const b = await this.getJson(this.base + "/api/app/lives?sort=RECENT", this.base + "/");
-        return { list: this.liveCards(this.sectionItems(a).concat(this.sectionItems(b)), q), hasNextPage: false };
+        const lowerQ = q.toLowerCase();
+        const out = [], seen = {};
+        const add = (slug, name, img) => {
+            if (seen[slug]) return;
+            seen[slug] = 1;
+            out.push({ name: name || slug, link: slug, imageUrl: img || "" });
+        };
+        // 1) 방송 중인 채널
+        try {
+            const a = await this.getJson(this.base + "/api/app/lives?sort=POPULAR", this.base + "/");
+            const b = await this.getJson(this.base + "/api/app/lives?sort=RECENT", this.base + "/");
+            for (const c of this.liveCards(this.sectionItems(a).concat(this.sectionItems(b)), q)) add(c.link, c.name.replace(" 🔞", ""), c.imageUrl);
+        } catch (e) {}
+        // 2) 전에 본 적 있는 채널(오프라인 포함)과 직접 추가한 핸들
+        const k = this.known();
+        for (const slug in k) {
+            if ((slug + " " + k[slug]).toLowerCase().indexOf(lowerQ) >= 0) add(slug, k[slug], "");
+        }
+        let extra = "";
+        try { extra = new SharedPreferences().get("extra_channels") || ""; } catch (e) { extra = ""; }
+        for (const raw of extra.split(/[,\s]+/)) {
+            const slug = this.cleanSlug(raw);
+            if (slug && (slug + " " + (k[slug] || "")).toLowerCase().indexOf(lowerQ) >= 0) add(slug, k[slug] || slug, "");
+        }
+        // 3) 핸들을 그대로 입력한 경우: 채널이 실제로 있는지 확인
+        if (/^[A-Za-z0-9_.-]{2,64}$/.test(q) && !seen[q]) {
+            try {
+                const d = await this.getJson(this.base + "/api/app/page/live/" + encodeURIComponent(q), this.base + "/@" + q + "/live");
+                const ch = (d && d.channel) || (d && d.live && d.live.channel);
+                if (d && (d.live || ch)) {
+                    const nm = ch && ch.name ? String(ch.name) : q;
+                    this.remember(q, nm);
+                    add(q, nm, this.img(d.live && d.live.imageUrl));
+                }
+            } catch (e) {}
+        }
+        return { list: out, hasNextPage: false };
     }
 
     // ---------- detail ----------
@@ -132,41 +182,54 @@ class DefaultExtension extends MProvider {
             channel = (d && d.channel) || (live && live.channel) || null;
         } catch (e) { live = null; }
 
-        const chapters = [];
+        const entries = [];
         if (live && live.state === "ACTIVE") {
-            chapters.push({
-                name: "🔴 LIVE · " + (live.title || "방송 중"),
+            entries.push({
+                title: "🔴 LIVE · " + (live.title || "방송 중"),
                 url: "live:" + slug,
-                dateUpload: String(Date.parse(live.openedAt || "") || Date.now()),
-                scanlator: "라이브"
+                ts: Date.parse(live.openedAt || "") || Date.now(),
+                tag: "라이브",
+                top: true
             });
         }
 
-        // 다시보기 (최근 목록 최대 3쪽)
+        // 다시보기 (최대 10쪽 = 300개)
         let cont = "", pages = 0, name = channel && channel.name ? String(channel.name) : slug, cover = this.img(live && live.imageUrl);
-        while (pages < 3) {
+        while (pages < 10) {
             let u = this.base + "/api/app/channels/" + encodeURIComponent(slug) + "/videos?sort=RECENT&limit=30";
             if (cont) u += "&continuation=" + encodeURIComponent(cont);
             let data;
             try { data = await this.getJson(u, pageUrl + "/vods"); } catch (e) { break; }
-            const items = this.sectionItems(data);
-            for (const it of items) {
+            for (const it of this.sectionItems(data)) {
                 if (!it || !/^[0-9]{1,20}$/.test(String(it.id)) || (it.state && it.state !== "ACTIVE")) continue;
                 if (it.isAdult && !this.authCookie) continue;
                 if (it.channel && it.channel.name && name === slug) name = String(it.channel.name);
                 if (!cover) cover = this.img(it.imageUrl);
                 const mins = typeof it.duration === "number" ? Math.round(it.duration / 60000) : 0;
-                chapters.push({
-                    name: String(it.title || ("영상 " + it.id)) + (mins ? " (" + mins + "분)" : ""),
+                entries.push({
+                    title: String(it.title || ("영상 " + it.id)) + (mins ? " (" + mins + "분)" : ""),
                     url: "vod:" + slug + ":" + it.id,
-                    dateUpload: String(Date.parse(it.liveOpenedAt || it.openedAt || "") || Date.now()),
-                    scanlator: "다시보기"
+                    ts: Date.parse(it.liveOpenedAt || it.openedAt || it.createdAt || "") || 0,
+                    id: Number(it.id),
+                    tag: "다시보기"
                 });
             }
             cont = data && data.hasMoreData === true && typeof data.continuation === "string" ? data.continuation : "";
             pages++;
             if (!cont) break;
         }
+
+        // 최신순 정렬(라이브 먼저, 날짜가 같거나 없으면 영상 ID 큰 순)
+        entries.sort((x, y) => (y.top ? 1 : 0) - (x.top ? 1 : 0) || y.ts - x.ts || (y.id || 0) - (x.id || 0));
+        // 앱의 회차 인식이 제목 속 숫자("1447분" 등)에 속지 않게 앞에 내림차순 번호를 붙인다
+        const total = entries.length;
+        const chapters = entries.map((e, i) => ({
+            name: (total - i) + " - " + e.title,
+            url: e.url,
+            dateUpload: String(e.ts || Date.now()),
+            scanlator: e.tag
+        }));
+        this.remember(slug, name);
 
         return {
             name: name,
@@ -244,7 +307,94 @@ class DefaultExtension extends MProvider {
             throw new Error("씨미: 서명 쿠키를 받지 못했습니다.");
         const headers = this.streamHeaders();
         headers["Cookie"] = Object.keys(vals).map(k => k + "=" + vals[k]).join("; ");
-        return [await this.hlsVideo(m3u8, headers, "자동 (HLS)")];
+
+        let diag = false;
+        try { diag = !!new SharedPreferences().get("vod_diag"); } catch (e) { diag = false; }
+        if (diag) throw new Error(await this.diagnoseVod(m3u8, headers));
+
+        let direct = false;
+        try { direct = !!new SharedPreferences().get("vod_direct"); } catch (e) { direct = false; }
+        const make = async (u, label) => direct
+            ? { url: u, originalUrl: u, quality: label, headers: headers, subtitles: [] }
+            : await this.hlsVideo(u, headers, label);
+
+        // 두 방식을 모두 내놓는다: 프록시 경유 / 직접 재생(설정에서 직접 재생을 켜면 직접 재생이 먼저)
+        const viaProxy = await this.hlsVideo(m3u8, headers, "자동 (프록시)");
+        const viaDirect = { url: m3u8, originalUrl: m3u8, quality: "자동 (직접 재생)", headers: headers, subtitles: [] };
+        const out = direct ? [viaDirect, viaProxy] : [viaProxy, viaDirect];
+        // 화질별 목록(선택 사항). 각 항목마다 프록시를 만들면 로딩이 느려져서, 이 목록은 프록시 없이 직접 재생한다
+        let showVariants = false;
+        try { showVariants = !!new SharedPreferences().get("vod_variants"); } catch (e) { showVariants = false; }
+        if (showVariants) try {
+            const mr = await new Client().get(m3u8, headers);
+            if (mr.statusCode === 200 && mr.body.indexOf("#EXT-X-STREAM-INF") >= 0) {
+                const dir = m3u8.replace(/[?#].*$/, "").replace(/\/[^\/]*$/, "/");
+                const origin = /^(https?:\/\/[^\/]+)/.exec(m3u8)[1];
+                const lines = mr.body.split(/\r?\n/);
+                const vs = [];
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) continue;
+                    const uri = (lines[i + 1] || "").trim();
+                    if (!uri || uri.charAt(0) === "#") continue;
+                    const res = /RESOLUTION=(\d+)x(\d+)/.exec(lines[i]);
+                    const bw = /(?:^|[:,])BANDWIDTH=(\d+)/.exec(lines[i]);
+                    const fr = /FRAME-RATE=([0-9.]+)/.exec(lines[i]);
+                    const abs = /^https?:\/\//i.test(uri) ? uri : (uri.charAt(0) === "/" ? origin + uri : dir + uri);
+                    vs.push({ h: res ? Number(res[2]) : 0, bw: bw ? Number(bw[1]) : 0, fps: fr ? Math.round(Number(fr[1])) : 0, url: abs });
+                }
+                vs.sort((a, b) => b.h - a.h || b.bw - a.bw);
+                for (const v of vs) {
+                    const label = (v.h ? v.h + "p" + (v.fps > 30 ? v.fps : "") : "화질") + (v.bw ? " · " + Math.round(v.bw / 1000) + "kbps" : "");
+                    out.push({ url: v.url, originalUrl: v.url, quality: label, headers: headers, subtitles: [] });
+                }
+            }
+        } catch (e) {}
+        return out;
+    }
+
+    // 다시보기가 중간에 멈추는 원인을 찾기 위한 진단 (설정에서 켜면 재생 대신 결과를 오류창으로 보여 준다)
+    async diagnoseVod(m3u8, headers) {
+        const note = [];
+        const resolve = (base, u) => {
+            if (/^https?:\/\//i.test(u)) return u;
+            if (u.charAt(0) === "/") return /^(https?:\/\/[^\/]+)/.exec(base)[1] + u;
+            return base.replace(/[?#].*$/, "").replace(/\/[^\/]*$/, "/") + u;
+        };
+        try {
+            const client = new Client();
+            let mu = m3u8;
+            const mr = await client.get(m3u8, headers);
+            note.push("마스터 HTTP " + mr.statusCode);
+            if (mr.statusCode !== 200) return note.join(" | ");
+            if (mr.body.indexOf("#EXT-X-STREAM-INF") >= 0) {
+                const ls = mr.body.split(/\r?\n/);
+                const i = ls.findIndex(l => l.indexOf("#EXT-X-STREAM-INF:") === 0);
+                mu = resolve(m3u8, ls[i + 1].trim());
+                note.push("화질 " + ls.filter(l => l.indexOf("#EXT-X-STREAM-INF:") === 0).length + "개");
+            }
+            const pr = await client.get(mu, headers);
+            note.push("미디어목록 HTTP " + pr.statusCode + " " + Math.round(String(pr.body).length / 1024) + "KB");
+            if (pr.statusCode !== 200) return note.join(" | ");
+            const lines = String(pr.body).split(/\r?\n/);
+            const segs = lines.filter(l => l && l.charAt(0) !== "#");
+            const map = /#EXT-X-MAP:URI="([^"]+)"/.exec(pr.body);
+            note.push("조각 " + segs.length + "개" + (map ? " MAP" : "") + (pr.body.indexOf("#EXT-X-BYTERANGE") >= 0 ? " BYTERANGE" : "")
+                + (pr.body.indexOf("#EXT-X-ENDLIST") >= 0 ? " ENDLIST" : " (ENDLIST 없음)"));
+            if (segs.length) {
+                const pick = [["첫", 0], ["중간", Math.floor(segs.length / 2)], ["끝", segs.length - 1]];
+                const r = [];
+                for (const p of pick) {
+                    const su = resolve(mu, segs[p[1]]);
+                    const h = Object.assign({}, headers, { "Range": "bytes=0-0" });
+                    let st;
+                    try { st = (await client.get(su, h)).statusCode; } catch (e) { st = "오류"; }
+                    r.push(p[0] + ":" + st);
+                }
+                note.push("조각요청 " + r.join(" "));
+                note.push("예시 " + resolve(mu, segs[0]).replace(/^https?:\/\/[^\/]+/, "").replace(/\?.*$/, "").slice(0, 70));
+            }
+        } catch (e) { note.push("진단 오류: " + e); }
+        return "[진단] " + note.join(" | ");
     }
 
     // ---------- settings ----------
@@ -258,6 +408,40 @@ class DefaultExtension extends MProvider {
                     value: "",
                     dialogTitle: "mauth-authorization-code",
                     dialogMessage: "씨미에 로그인한 브라우저의 ci.me 쿠키 mauth-authorization-code 값을 붙여 넣으세요. 쿠키 사용은 계정 제재 위험이 있습니다."
+                }
+            },
+            {
+                key: "vod_diag",
+                switchPreferenceCompat: {
+                    title: "다시보기 진단 (문제 확인용)",
+                    summary: "켜면 재생 대신 진단 결과를 오류창으로 보여 줍니다. 확인 후 꺼 주세요",
+                    value: false
+                }
+            },
+            {
+                key: "vod_variants",
+                switchPreferenceCompat: {
+                    title: "다시보기 화질 목록 표시",
+                    summary: "화질을 직접 고르고 싶을 때 (프록시 없이 직접 재생, 기본: 꺼짐)",
+                    value: false
+                }
+            },
+            {
+                key: "vod_direct",
+                switchPreferenceCompat: {
+                    title: "다시보기 프록시 끄기",
+                    summary: "시간 이동 때 버퍼링이 심하면 켜 보세요 (기본: 꺼짐)",
+                    value: false
+                }
+            },
+            {
+                key: "extra_channels",
+                editTextPreference: {
+                    title: "내 채널 목록 (오프라인 검색용)",
+                    summary: "쉼표로 구분한 @핸들. 방송 중이 아니어도 이름으로 검색됨",
+                    value: "",
+                    dialogTitle: "채널 핸들",
+                    dialogMessage: "예: jeongnaeunyang, ruvihanavi (씨미 주소 ci.me/@핸들 의 핸들)"
                 }
             },
             {
