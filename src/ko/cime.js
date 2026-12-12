@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://ci.me",
     "apiUrl": "",
     "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -310,7 +310,19 @@ class DefaultExtension extends MProvider {
 
         let diag = false;
         try { diag = !!new SharedPreferences().get("vod_diag"); } catch (e) { diag = false; }
-        if (diag) throw new Error(await this.diagnoseVod(m3u8, headers));
+        if (diag) {
+            let sign = "";
+            try {
+                const j = JSON.parse(res.body), d = (j && j.data) || {};
+                sign = "서명쿠키 ttl=" + d.ttlSec + " 갱신=" + d.refreshAfterSec + " 만료=" + d.expiresAt + " 경로=" + String(d.cookiePath || "").replace(/^(.{40}).*$/, "$1…");
+            } catch (e) { sign = "서명쿠키 본문 읽기 실패"; }
+            const attrs = [];
+            const ar = /(Max-Age=\d+|Expires=[A-Za-z]{3},[^;]+)/gi;
+            let am;
+            while ((am = ar.exec(raw)) !== null && attrs.length < 3) attrs.push(am[1]);
+            sign += " | 쿠키속성 " + (attrs.join(" ") || "없음");
+            throw new Error(sign + " | " + await this.diagnoseVod(m3u8, headers));
+        }
 
         let useProxy = false;
         try { useProxy = !!new SharedPreferences().get("vod_use_proxy"); } catch (e) { useProxy = false; }
@@ -455,4 +467,4 @@ class DefaultExtension extends MProvider {
             }
         ];
     }
-                    }
+}
