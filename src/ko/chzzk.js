@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://chzzk.naver.com",
     "apiUrl": "https://api.chzzk.naver.com",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://chzzk.naver.com",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -570,7 +570,7 @@ class DefaultExtension extends MProvider {
             return this.api(path("LATEST"));
         }
     }
-    
+
     async getVideoList(url) {
         url = String(url || "");
         const liveId = (/^\/live\/([0-9a-f]{32})$/.exec(url) || [])[1];
@@ -588,9 +588,13 @@ class DefaultExtension extends MProvider {
         let playback;
         try { playback = JSON.parse(live.livePlaybackJson); }
         catch { throw new Error("방송 재생 정보를 해석하지 못했습니다."); }
+        return this.playbackVideos(playback);
+    }
 
+    // livePlaybackJson / liveRewindPlaybackJson 공통: media 목록에서 HLS 스트림과 화질별 목록을 만든다
+    async playbackVideos(playback) {
         const headers = this.streamHeaders();
-        const medias = (playback.media || []).filter(m => m && m.path && /^https?:\/\//i.test(m.path));
+        const medias = ((playback && playback.media) || []).filter(m => m && m.path && /^https?:\/\//i.test(m.path));
         // Plain HLS first; low-latency HLS only when it is all that is offered.
         const hls = medias.filter(m => String(m.mediaId || m.protocol).toUpperCase() === "HLS");
         const chosen = hls.length ? hls : medias;
@@ -624,10 +628,33 @@ class DefaultExtension extends MProvider {
         } catch { return []; }
     }
 
+    // 재생 정보(videoId/inKey)가 비어 있을 때 이유를 사람이 읽을 수 있게 설명한다
+    vodBlockedReason(meta) {
+        const flag = v => (v === undefined || v === null || v === "" ? "-" : String(v).slice(0, 24));
+        const detail = `[상태 종류=${flag(meta.videoType)} vodStatus=${flag(meta.vodStatus)} 19+=${flag(meta.adult)} ` +
+            `성인인증=${flag(meta.userAdultStatus)} 유료=${flag(meta.paidProductId)} 블라인드=${flag(meta.blindType)} ` +
+            `공개=${flag(meta.exposure)} videoId=${meta.videoId ? "있음" : "없음"} inKey=${meta.inKey ? "있음" : "없음"}]`;
+        if (meta.paidProductId)
+            return `유료(멤버십·구독 전용) 영상이라 재생할 수 없습니다. ${detail}`;
+        if (meta.adult && meta.userAdultStatus && String(meta.userAdultStatus).toUpperCase() !== "ADULT")
+            return `성인 인증이 안 된 계정입니다. 쿠키(NID_AUT/NID_SES)를 다시 확인해 주세요. ${detail}`;
+        return `재생 정보를 받지 못했습니다. 인코딩 중이거나 비공개·삭제된 영상일 수 있습니다. ${detail}`;
+    }
+
     async vodVideos(videoNo) {
         const meta = await this.api(`/service/v2/videos/${videoNo}`);
-        if (!meta || !meta.videoId || !meta.inKey)
-            throw new Error("재생 정보를 받지 못했습니다. 연령 제한 영상이면 설정에 NID_AUT/NID_SES를 입력해 주세요.");
+        if (!meta) throw new Error("영상 정보를 받지 못했습니다.");
+
+        if (!meta.videoId || !meta.inKey) {
+            // 아직 방송 중이거나 막 끝난 다시보기는 DASH 대신 HLS 재생 정보가 따로 온다
+            if (meta.liveRewindPlaybackJson) {
+                let rewind;
+                try { rewind = JSON.parse(meta.liveRewindPlaybackJson); }
+                catch { throw new Error("다시보기 재생 정보를 해석하지 못했습니다."); }
+                return this.playbackVideos(rewind);
+            }
+            throw new Error(this.vodBlockedReason(meta));
+        }
 
         const mpdUrl = `${VOD_API}/${encodeURIComponent(meta.videoId)}?key=${encodeURIComponent(meta.inKey)}`;
         const headers = this.streamHeaders();
