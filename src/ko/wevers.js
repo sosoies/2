@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://weverse.io",
     "apiUrl": "https://global.apis.naver.com/weverse/wevweb",
     "iconUrl": "https://www.google.com/s2/favicons?sz=128&domain=weverse.io",
-    "version": "1.2.0",
+    "version": "1.4.1",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -526,7 +526,9 @@ class DefaultExtension extends MProvider {
             const rest = chapters.filter(c => ids.indexOf(JSON.parse(c.url).postId) < 0);
             chapters.length = 0;
             rows.concat(rest).forEach(c => chapters.push(c));
-            if (live.length) liveNote = "🔴 지금 방송 중 · ";
+            if (live.length) {
+                liveNote = "🔴 지금 방송 중 · ";
+            }
         } catch (e) {
             liveNote = "방송 중 여부 확인 실패(" + String(e && e.message ? e.message : e).substring(0, 120) + ") · ";
         }
@@ -646,9 +648,104 @@ class DefaultExtension extends MProvider {
         }
         let lip = j && j.lipPlayback;
         if (typeof lip === "string") { try { lip = JSON.parse(lip); } catch (e) { lip = null; } }
-        const hls = ((lip && lip.media) || []).filter(m => m && m.protocol === "HLS" && m.path);
-        if (!hls.length) throw new Error("라이브 재생 주소가 없습니다. 멤버십 전용이거나 DRM 방송일 수 있습니다");
-        return hls.map((m, i) => ({ url: m.path, originalUrl: m.path, quality: "LIVE " + (m.mediaId || i + 1), headers: headers }));
+        const media = ((lip && lip.media) || []).filter(m => m && m.path && /HLS/i.test(String(m.protocol || "")));
+        if (!media.length) throw new Error("라이브 재생 주소가 없습니다. 멤버십 전용이거나 DRM 방송일 수 있습니다");
+        // 저지연(LL) 스트림은 플레이어가 멈추는 경우가 있어 뒤로 보냄
+        const isLL = m => /LL/i.test(String(m.mediaId || "") + String(m.protocol || "")) ? 1 : 0;
+        media.sort((a, b) => isLL(a) - isLL(b));
+        const h = Object.assign({}, headers, { "Origin": _BASE_URL });
+        const proxied = [], direct = [], errs = [];
+        let keyInfo = "";
+        for (const m of media) {
+            let key = null;
+            const tag = isLL(m) ? " 저지연" : "";
+            let variants = [];
+            try {
+                const res = await new Client().get(m.path, h);
+                if (res.statusCode !== 200) { errs.push("HTTP " + res.statusCode); continue; }
+                const body = String(res.body || "");
+                this._checkDrm(body);
+                variants = this._variants(body, m.path);
+            } catch (e) {
+                if (e && e.drm) throw new Error(e.message);
+                errs.push(String(e && e.message ? e.message : e).substring(0, 80));
+            }
+            try {
+                if (variants.length) {
+                    const r = await new Client().get(variants[0].url, h);
+                    const body = String(r.body || "");
+                    this._checkDrm(body);
+                    key = await this._liveKey(body);
+                    if (key) keyInfo = key.info;
+                }
+            } catch (e) {
+                if (e && e.drm) throw new Error(e.message);
+                keyInfo = String(e && e.message ? e.message : e).substring(0, 80);
+            }
+            if (key && !key.hex) throw new Error("라이브 복호화 키를 받지 못했습니다 (" + keyInfo + "). 로그인 쿠키(we2_access_token)를 새로 넣어 주세요");
+            variants.push({ url: m.path, label: "자동" });
+            for (const v of variants) {
+                const label = "LIVE " + v.label + tag;
+                if (typeof createHlsProxyUrl === "function") {
+                    try {
+                        const local = await createHlsProxyUrl(v.url,
+                            key && key.hex ? Object.assign({ "X-Hls-Key": key.hex }, h) : h);
+                        if (local) proxied.push({ url: local, originalUrl: v.url, quality: label, headers: h });
+                    } catch (e) { /* 직접 재생만 제공 */ }
+                }
+                if (!key) direct.push({ url: v.url, originalUrl: v.url, quality: label + " (직접)", headers: h });
+            }
+        }
+        const out = proxied.concat(direct);
+        if (!out.length && keyInfo) throw new Error("라이브 복호화 키를 받지 못했습니다 (" + keyInfo + "). 로그인 쿠키를 새로 넣어 주세요");
+        if (!out.length) throw new Error("라이브 재생목록을 열지 못했습니다: " + errs.join(", "));
+        return out;
+    }
+
+    // AES-128 라이브 키를 로그인 토큰으로 받아옴 (토큰은 weverse.io 주소에만 보냄)
+    async _liveKey(body) {
+        const m = String(body).match(/#EXT-X-KEY:[^\n]*METHOD=AES-128[^\n]*URI="([^"]+)"/);
+        if (!m) return null;
+        const url = m[1];
+        const h = { "User-Agent": _UA, "Referer": _BASE_URL + "/", "Origin": _BASE_URL };
+        const token = String(this._pref("access_token") || "").trim();
+        if (token && /^https:\/\/([a-z0-9-]+\.)*weverse\.io\//i.test(url)) h["Authorization"] = "Bearer " + token;
+        const res = await new Client().get(url, h);
+        const raw = String(res.body || "");
+        const info = "HTTP " + res.statusCode + ", " + raw.length + "자, " +
+            ((res.headers || {})["content-type"] || "형식 없음") + (token ? "" : ", 토큰 미설정");
+        let hex = "";
+        if (res.statusCode === 200 && raw.length === 16 && !/[^\x00-\xff]/.test(raw) && raw.indexOf("\ufffd") < 0) {
+            for (let i = 0; i < 16; i++) hex += (raw.charCodeAt(i) + 256).toString(16).slice(1);
+        }
+        return { hex: hex, info: info };
+    }
+
+    _checkDrm(body) {
+        if (/#EXT-X-(?:SESSION-)?KEY:[^\n]*(?:SAMPLE-AES|skd:|widevine|playready)/i.test(body)) {
+            const e = new Error("DRM으로 보호된 라이브라서 망가요미에서는 재생할 수 없습니다");
+            e.drm = true;
+            throw e;
+        }
+    }
+
+    _variants(body, base) {
+        const lines = body.split(/\r?\n/);
+        const clean = base.split("?")[0];
+        const origin = (clean.match(/^https?:\/\/[^\/]+/) || [""])[0];
+        const out = [];
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf("#EXT-X-STREAM-INF") !== 0) continue;
+            let u = (lines[i + 1] || "").trim();
+            if (!u || u.charAt(0) === "#") continue;
+            if (!/^https?:\/\//i.test(u)) u = u.charAt(0) === "/" ? origin + u : clean.substring(0, clean.lastIndexOf("/") + 1) + u;
+            const r = lines[i].match(/RESOLUTION=(\d+)x(\d+)/);
+            const q = r ? Math.min(Number(r[1]), Number(r[2])) : 0;
+            const bw = Number((lines[i].match(/BANDWIDTH=(\d+)/) || [])[1]) || 0;
+            out.push({ url: u, h: q, bw: bw, label: q ? q + "p" : Math.round(bw / 1000) + "k" });
+        }
+        out.sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
+        return out;
     }
 
     getSourcePreferences() {
@@ -711,4 +808,4 @@ class DefaultExtension extends MProvider {
             } }
         ]);
     }
-                }
+    }
