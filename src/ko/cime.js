@@ -5,7 +5,7 @@ const mangayomiSources = [{
     "baseUrl": "https://ci.me",
     "apiUrl": "",
     "iconUrl": "https://streaming.cf.ci.me/public/assets/images/open_graph/ko/open_graph_default.png",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "sourceCodeLanguage": 1,
     "itemType": 1,
     "isManga": false,
@@ -16,11 +16,7 @@ const mangayomiSources = [{
 class DefaultExtension extends MProvider {
     get supportsLatest() { return true; }
 
-    get base() {
-        let v = "";
-        try { v = (new SharedPreferences().get("site_url") || "").trim(); } catch (e) { v = ""; }
-        return (v || this.source.baseUrl || "https://ci.me").replace(/\/+$/, "");
-    }
+    get base() { return (this.source.baseUrl || "https://ci.me").replace(/\/+$/, ""); }
 
     get authCookie() {
         try {
@@ -145,16 +141,10 @@ class DefaultExtension extends MProvider {
             const b = await this.getJson(this.base + "/api/app/lives?sort=RECENT", this.base + "/");
             for (const c of this.liveCards(this.sectionItems(a).concat(this.sectionItems(b)), q)) add(c.link, c.name.replace(" 🔞", ""), c.imageUrl);
         } catch (e) {}
-        // 2) 전에 본 적 있는 채널(오프라인 포함)과 직접 추가한 핸들
+        // 2) 전에 본 적 있는 채널(오프라인 포함)
         const k = this.known();
         for (const slug in k) {
             if ((slug + " " + k[slug]).toLowerCase().indexOf(lowerQ) >= 0) add(slug, k[slug], "");
-        }
-        let extra = "";
-        try { extra = new SharedPreferences().get("extra_channels") || ""; } catch (e) { extra = ""; }
-        for (const raw of extra.split(/[,\s]+/)) {
-            const slug = this.cleanSlug(raw);
-            if (slug && (slug + " " + (k[slug] || "")).toLowerCase().indexOf(lowerQ) >= 0) add(slug, k[slug] || slug, "");
         }
         // 3) 핸들을 그대로 입력한 경우: 채널이 실제로 있는지 확인
         if (/^[A-Za-z0-9_.-]{2,64}$/.test(q) && !seen[q]) {
@@ -352,27 +342,7 @@ class DefaultExtension extends MProvider {
                     dialogTitle: "mauth-authorization-code",
                     dialogMessage: "씨미에 로그인한 브라우저의 ci.me 쿠키 mauth-authorization-code 값을 붙여 넣으세요. 쿠키 사용은 계정 제재 위험이 있습니다."
                 }
-            },
-            {
-                key: "extra_channels",
-                editTextPreference: {
-                    title: "내 채널 목록 (오프라인 검색용)",
-                    summary: "쉼표로 구분한 @핸들. 방송 중이 아니어도 이름으로 검색됨",
-                    value: "",
-                    dialogTitle: "채널 핸들",
-                    dialogMessage: "예: jeongnaeunyang, ruvihanavi (씨미 주소 ci.me/@핸들 의 핸들)"
-                }
-            },
-            {
-                key: "site_url",
-                editTextPreference: {
-                    title: "사이트 주소",
-                    summary: "비워 두면 https://ci.me",
-                    value: "",
-                    dialogTitle: "사이트 주소",
-                    dialogMessage: "예: https://ci.me"
-                }
             }
         ];
     }
-    }
+}
