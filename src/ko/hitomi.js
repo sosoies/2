@@ -4,7 +4,7 @@ const mangayomiSources = [
     name: "Hitomi",
     lang: "ko",
     baseUrl: "https://hitomi.la",
-    version: "1.0.0",
+    version: "1.1.1",
     isNsfw: !0
   }
 ];
@@ -15,7 +15,11 @@ const HITOMI_LTN = `https://ltn.${HITOMI_CDN}`;
 const HITOMI_PAGE = 25;
 const HITOMI_DEFAULT_SORT_INDEX = 0;
 
-// 코드에 고정해 둘 기본 제외 태그 목록 (설정에서 입력한 태그와 합쳐집니다)
+const STORE_TAG_LINKS = "hitomi_custom_exclude_tags";
+const STORE_TAG_ADD_N = "hitomi_tag_add_n";
+const STORE_TAG_REM_N = "hitomi_tag_rem_n";
+
+// 코드에 고정해 둘 기본 제외 태그 목록 (추가한 태그와 합쳐집니다)
 const HITOMI_DEFAULT_EXCLUDES = [
 "male:yaoi",
 "male:males only",  
@@ -43,7 +47,13 @@ const HITOMI_DEFAULT_EXCLUDES = [
 const HITOMI_TAG_KO = {};
 
 const HITOMI_LANGS = [
-  ["all", "전체"], ["korean", "한국어"], ["japanese", "일본어"], ["english", "영어"]
+  ["all", "전체"], ["korean", "한국어"], ["japanese", "일본어"], ["english", "영어"],
+  ["chinese", "중국어"], ["spanish", "스페인어"], ["french", "프랑스어"], ["german", "독일어"],
+  ["italian", "이탈리아어"], ["portuguese", "포르투갈어"], ["russian", "러시아어"], ["ukrainian", "우크라이나어"],
+  ["polish", "폴란드어"], ["czech", "체코어"], ["hungarian", "헝가리어"], ["turkish", "터키어"],
+  ["arabic", "아랍어"], ["hindi", "힌디어"], ["indonesian", "인도네시아어"], ["vietnamese", "베트남어"],
+  ["thai", "태국어"], ["esperanto", "에스페란토"], ["catalan", "카탈루냐어"], ["danish", "덴마크어"],
+  ["estonian", "에스토니아어"], ["javanese", "자바어"], ["cebuano", "세부아노어"]
 ];
 
 const HITOMI_SORTS = {
@@ -149,22 +159,111 @@ class DefaultExtension extends MProvider {
     return "all" === String((new SharedPreferences).get("search_language_mode") || "default").trim().toLowerCase();
   }
   get koreanTagsEnabled() {
-    const val = (new SharedPreferences).get("korean_tags");
-    return val === undefined || val === null ? true : Boolean(val);
+    return true;
   }
   get defaultExcludesEnabled() {
-    const val = (new SharedPreferences).get("exclude_tags_enabled");
-    return val === undefined || val === null ? true : Boolean(val);
+    return true;
   }
-  get customExcludedTagsRaw() {
-    return String((new SharedPreferences).get("excluded_tags_custom") || "").trim();
+
+  readStore(key) {
+    try { return String((new SharedPreferences).getString(key, "") || ""); } catch (e) { return ""; }
   }
+
+  writeStore(key, value) {
+    try { (new SharedPreferences).setString(key, value); } catch (e) {}
+  }
+
+  readJson(key, fallback) {
+    try {
+      const v = this.readStore(key);
+      if (!v) return fallback;
+      let parsed = JSON.parse(v);
+      if (typeof parsed === "string") {
+        try { parsed = JSON.parse(parsed); } catch (eInner) {}
+      }
+      return parsed != null ? parsed : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  setting(key) {
+    try { return (new SharedPreferences).get(key); } catch (e) { return null; }
+  }
+
+  tagAddKey() {
+    return "hitomi_tag_add_" + (parseInt(this.readStore(STORE_TAG_ADD_N), 10) || 0);
+  }
+
+  tagRemoveKey(items) {
+    let h = 0;
+    const str = (items || []).map(t => `${t.id}=${t.label}`).join("|");
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+    return "hitomi_tag_remove_" + (parseInt(this.readStore(STORE_TAG_REM_N), 10) || 0) + "_" + (h >>> 0).toString(36);
+  }
+
+  parseTagInput(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return [];
+    const parts = raw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (const item of parts) {
+      const id = item.toLowerCase().replace(/\s+/g, " ");
+      out.push({ id, label: item });
+    }
+    return out;
+  }
+
+  customExcludedTags() {
+    const memo = this._tagsMemo;
+    if (memo && Date.now() - memo.at < 1500) return memo.list.slice();
+    if (this._syncingTags) return this.readJson(STORE_TAG_LINKS, []);
+    this._syncingTags = true;
+    try { return this.syncExcludedTags(); } finally { this._syncingTags = false; }
+  }
+
+  syncExcludedTags() {
+    let tags = this.readJson(STORE_TAG_LINKS, []);
+    if (!Array.isArray(tags)) tags = [];
+    let changed = false;
+
+    const push = item => {
+      if (!item || !item.id) return;
+      for (let i = 0; i < tags.length; i++) {
+        if (tags[i].id === item.id) {
+          const old = tags.splice(i, 1)[0];
+          item.label = item.label || old.label;
+          break;
+        }
+      }
+      tags.push(item);
+      changed = true;
+    };
+
+    const marked = tags.length ? this.setting(this.tagRemoveKey(tags)) : null;
+    if (marked && marked.length) {
+      tags = tags.filter(t => marked.indexOf(t.id) === -1);
+      changed = true;
+      this.writeStore(STORE_TAG_REM_N, String((parseInt(this.readStore(STORE_TAG_REM_N), 10) || 0) + 1));
+    }
+
+    const added = this.parseTagInput(this.setting(this.tagAddKey()));
+    if (added.length) {
+      added.forEach(push);
+      this.writeStore(STORE_TAG_ADD_N, String((parseInt(this.readStore(STORE_TAG_ADD_N), 10) || 0) + 1));
+      changed = true;
+    }
+
+    if (changed) this.writeStore(STORE_TAG_LINKS, JSON.stringify(tags));
+    this._tagsMemo = { at: Date.now(), list: tags };
+    return tags.slice();
+  }
+
   getExcludedTagRules() {
-    const fromPref = this.customExcludedTagsRaw
-      ? this.customExcludedTagsRaw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean)
-      : [];
-    return parseExcludeTagRules([...HITOMI_DEFAULT_EXCLUDES, ...fromPref]);
+    const customList = this.customExcludedTags().map(t => t.id || t.label);
+    return parseExcludeTagRules([...HITOMI_DEFAULT_EXCLUDES, ...customList]);
   }
+
   get imageFormat() {
     return "avif" === (new SharedPreferences).get("image_format") ? "avif" : "webp";
   }
@@ -556,6 +655,13 @@ class DefaultExtension extends MProvider {
     ];
   }
   getSourcePreferences() {
+    if (!this._syncingTags) {
+      this._tagsMemo = null;
+      try { this.customExcludedTags(); } catch (e) {}
+    }
+    const customTags = this.readJson(STORE_TAG_LINKS, []);
+    const view = customTags.slice().reverse();
+
     return [
       {
         key: "language",
@@ -578,33 +684,6 @@ class DefaultExtension extends MProvider {
         }
       },
       {
-        key: "korean_tags",
-        switchPreferenceCompat: {
-          title: "태그 한국어 표시",
-          summary: "등록된 태그를 한국어로 표시합니다. (검색 시에도 한국어·영문 모두 지원)",
-          value: true
-        }
-      },
-      {
-        key: "exclude_tags_enabled",
-        switchPreferenceCompat: {
-          title: "목록에서 차단 태그 제거",
-          summary: "제외 태그 목록이 포함된 작품을 목록에서 자동으로 제외합니다.",
-          value: true
-        }
-      },
-      {
-        key: "excluded_tags_custom",
-        editTextPreference: {
-          title: "제외할 태그 입력",
-          summary: "쉼표(,)로 구분해 입력합니다.",
-          dialogTitle: "제외할 태그",
-          dialogMessage: "목록에서 숨길 태그를 쉼표로 구분해 입력하세요. 영문·한글·♀/♂ 표기를 지원합니다.",
-          text: "",
-          value: ""
-        }
-      },
-      {
         key: "image_format",
         listPreference: {
           title: "이미지 형식",
@@ -612,6 +691,27 @@ class DefaultExtension extends MProvider {
           valueIndex: 0,
           entries: ["WebP (호환)", "AVIF (저용량)"],
           entryValues: ["webp", "avif"]
+        }
+      },
+      {
+        key: this.tagAddKey(),
+        editTextPreference: {
+          title: "➕ 태그 추가",
+          summary: "목록에서 제외할 태그를 쉼표(,)로 구분해 추가합니다.",
+          dialogTitle: "제외 태그 추가",
+          dialogMessage: "예: rape, female:snuff, 거유 ♀ (쉼표 또는 줄바꿈으로 여러 개 입력 가능)",
+          text: "",
+          value: ""
+        }
+      },
+      {
+        key: this.tagRemoveKey(customTags),
+        multiSelectListPreference: {
+          title: "➖ 태그 제거",
+          summary: "추가한 제외 태그를 선택하고 확인을 누르면 제거됩니다.",
+          entries: view.map(t => t.label || t.id),
+          entryValues: view.map(t => t.id),
+          values: []
         }
       }
     ];
