@@ -364,7 +364,7 @@ class DefaultExtension extends MProvider {
     _storedList() {
         let list = null;
         try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
-        if (!Array.isArray(list)) list = [{ code: "hebi", name: "" }];
+        if (!Array.isArray(list)) list = [{ code: "", name: "" }];
         return list.map(a => ({
             code: a.code,
             name: a.name || "",
