@@ -27,7 +27,7 @@ const SUB_CACHE = {};
 const SUB_JOBS = {};
 // Gemini 요청 한도(429) 이후 이 시각까지 새 번역 요청을 보내지 않음
 let GEMINI_COOL_UNTIL = 0;
-// ── 효과음·노래 줄 제거 (번역 전에 영어 자막에서 뺀다) ─────────────────────────
+// ── 효과음·노래 줄 제거 (번역 전에 영어 자막에서 기본 제거) ─────────────────────
 // 지우는 것: 괄호 효과음 라벨 [sighs] (laughs), 대문자 화자 표시 SAKURA:, 신음·비명만 있는 줄, ♪ 가 붙은 노래 줄, 글자가 없는 줄
 const _VOCAL_RE = /^(?:a+h+n*|aa+h*|u+g*h+n*|uh+|u+n+|h+m+|m{2,}p*h*|n{2,}g*h*|n+h+|(?:h[aeio]){2,}h*|ha{2,}h*|h+a+h+n*|ha+n+|k+h+|g+h+|ngh+|o{2,}h*|oo+h+|oh{2,}|hn+|a+n+|m+p+h+|[kh]+y+a+h*)$/i;
 function _dropCaptionLines(text) {
@@ -415,13 +415,6 @@ class DefaultExtension extends MProvider {
                 value: true
             }
         }, {
-            key: TC_PFX + "_drop_captions",
-            checkBoxPreference: {
-                title: "번역 시 효과음·노래 줄 제거",
-                summary: "효과음, 화자 표시, 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 제거합니다.",
-                value: true
-            }
-        }, {
             key: GEMINI_PREFETCH_KEY,
             checkBoxPreference: {
                 title: "다음 화 Gemini 미리 번역",
@@ -446,7 +439,7 @@ class DefaultExtension extends MProvider {
                 dialogTitle: "번역 서버 토큰",
                 dialogMessage: "서버에 설정한 토큰을 입력하세요."
             }
-        }, {       
+        }, {
             key: TC_PFX + "_server_mode",
             checkBoxPreference: {
                 title: "자막 서버 저장",
@@ -454,10 +447,6 @@ class DefaultExtension extends MProvider {
                 value: true
             }
         }];
-    }
-
-    dropCaptionsEnabled() {
-        try { return _isPrefOn(this.getPreference(TC_PFX + "_drop_captions"), true); } catch (e) { return true; }
     }
 
     // Gemini 번역 켜기/끄기 (기본: 켬)
@@ -788,7 +777,7 @@ class DefaultExtension extends MProvider {
     }
 
     // 전체 VTT 번역
-    // - 같은 문장은 한 번만 번역하고, 영문자가 없는 줄(♪ 등)은 번역하지 않는다.
+    // - 효과음·노래·화자·신음/비명 줄은 기본 제거하고, 같은 문장은 한 번만 번역하며 영문자가 없는 줄은 번역하지 않는다.
     // - 앱 제한시간(약 40초) 안에서는 budgetMs 만큼만 기다리고, 남은 번역은 뒤에서 계속 진행한다.
     //   (같은 영상을 다시 열면 이미 번역된 부분을 바로 사용)
     // - 요청 한도(429)에 걸리면 번역을 멈추고 90초간 새 요청을 보내지 않는다.
@@ -825,13 +814,12 @@ class DefaultExtension extends MProvider {
             COOL_MS = 90000;
         const budget = Math.max(3000, Number(budgetMs) || 20000);
 
-        // 고유 문장 목록 (반복 문장/효과 줄 중복 제거)
+        // 고유 문장 목록 (효과음·노래 줄 기본 제거 및 반복 문장 중복 제거)
         const units = [], unitOf = {}, cueUnit = [], eff = [];
-        const dropOn = this.dropCaptionsEnabled();
         for (let i = 0; i < cues.length; i++) {
-            const tx = dropOn ? _dropCaptionLines(cues[i].text) : cues[i].text;
+            const tx = _dropCaptionLines(cues[i].text);
             eff.push(tx);
-            if (dropOn && !tx) { cueUnit.push(-2); continue; }                       // 통째로 제거되는 줄
+            if (!tx) { cueUnit.push(-2); continue; }                       // 통째로 제거되는 줄
             if (!/[A-Za-z]/.test(tx)) { cueUnit.push(-1); continue; }
             if (unitOf[tx] === undefined) { unitOf[tx] = units.length; units.push(tx); }
             cueUnit.push(unitOf[tx]);
@@ -841,7 +829,7 @@ class DefaultExtension extends MProvider {
         const cache = SUB_CACHE[subtitleUrl] || (SUB_CACHE[subtitleUrl] = {});
 
         // 저장된 번역이 있으면 먼저 채워 넣는다 (모두 있으면 Gemini 요청 없이 바로 완성)
-        const tcHash = _tcHash(originalVtt + (dropOn ? "\n#drop1" : ""));
+        const tcHash = _tcHash(originalVtt + "\n#drop1");
         const tcName = tcNameOverride || this.tcLabel();
         let tcFull = false;
         const srv = _srvConf(this);
