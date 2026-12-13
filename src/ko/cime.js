@@ -34,7 +34,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- helpers ----------
     apiHeaders(referer) {
         const h = this.getHeaders(this.base);
         h["Accept"] = "application/json";
@@ -103,7 +102,6 @@ class DefaultExtension extends MProvider {
         return decodeURIComponent(v.replace(/^@/, ""));
     }
 
-    // ---------- browse ----------
     async livesPage(sort, query) {
         const data = await this.getJson(this.base + "/api/app/lives?sort=" + sort, this.base + "/");
         return { list: this.liveCards(this.sectionItems(data), query), hasNextPage: false };
@@ -123,7 +121,6 @@ class DefaultExtension extends MProvider {
         if (page > 1) return { list: [], hasNextPage: false };
         const q = (query || "").trim();
         if (!q) return await this.livesPage("POPULAR", "");
-        // @핸들 또는 주소를 직접 입력하면 그 채널을 바로 연다
         if (q.charAt(0) === "@" || /ci\.me\/@/i.test(q)) {
             const slug = this.cleanSlug(q);
             return { list: [{ name: "@" + slug, link: slug, imageUrl: "" }], hasNextPage: false };
@@ -161,7 +158,6 @@ class DefaultExtension extends MProvider {
         return { list: out, hasNextPage: false };
     }
 
-    // ---------- detail ----------
     async getDetail(url) {
         const slug = this.cleanSlug(url);
         const pageUrl = this.base + "/@" + slug;
@@ -209,9 +205,7 @@ class DefaultExtension extends MProvider {
             if (!cont) break;
         }
 
-        // 최신순 정렬(라이브 먼저, 날짜가 같거나 없으면 영상 ID 큰 순)
         entries.sort((x, y) => (y.top ? 1 : 0) - (x.top ? 1 : 0) || y.ts - x.ts || (y.id || 0) - (x.id || 0));
-        // 앱의 회차 인식이 제목 속 숫자("1447분" 등)에 속지 않게 앞에 내림차순 번호를 붙인다
         const total = entries.length;
         const chapters = entries.map((e, i) => ({
             name: (total - i) + " - " + e.title,
@@ -233,7 +227,6 @@ class DefaultExtension extends MProvider {
         };
     }
 
-    // ---------- video ----------
     streamHeaders() {
         return { "User-Agent": this.getHeaders("")["User-Agent"], "Origin": "https://ci.me", "Referer": "https://ci.me/" };
     }
@@ -242,7 +235,6 @@ class DefaultExtension extends MProvider {
         const parts = String(url).split(":");
         if (parts[0] === "live") return await this.liveVideo(parts[1]);
         if (parts[0] === "vod") return await this.vodVideo(parts[1], parts[2]);
-        // 호환: 슬러그만 들어온 경우 라이브로 처리
         return await this.liveVideo(this.cleanSlug(url));
     }
 
@@ -280,7 +272,6 @@ class DefaultExtension extends MProvider {
                 ? "연령 제한 영상입니다. 설정에 씨미 로그인 쿠키를 넣어 주세요."
                 : "재생 주소를 찾지 못했습니다.");
         }
-        // 서명 쿠키(CloudFront-*) 받기
         const h = this.apiHeaders(ref);
         h["Content-Type"] = "application/json";
         const res = await new Client().post(this.base + "/api/app/streams/sign-cookie", h, { type: "VIDEO", videoId: id });
@@ -298,7 +289,6 @@ class DefaultExtension extends MProvider {
         const headers = this.streamHeaders();
         headers["Cookie"] = Object.keys(vals).map(k => k + "=" + vals[k]).join("; ");
 
-        // 치지직처럼 HLS를 직접 재생한다(앱 프록시 없음): 자동(마스터) + 화질별
         const out = [{ url: m3u8, originalUrl: m3u8, quality: "자동 (HLS)", headers: headers, subtitles: [] }];
         for (const v of await this.hlsVariants(m3u8, headers))
             out.push({ url: v.url, originalUrl: v.url, quality: v.quality, headers: headers, subtitles: [] });
@@ -330,7 +320,6 @@ class DefaultExtension extends MProvider {
         } catch (e) { return []; }
     }
 
-    // ---------- settings ----------
     getSourcePreferences() {
         return [
             {
