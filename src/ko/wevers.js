@@ -311,10 +311,12 @@ class DefaultExtension extends MProvider {
     }
 
     _card(code, name, imageUrl) {
-        const link = this._linkFor(code);
+        const cleanCode = String(code || "").trim().toLowerCase();
+        if (!cleanCode) return null;
+        const link = this._linkFor(cleanCode);
         const img = this._normUrl(imageUrl || "");
         return {
-            name: name || code,
+            name: name || cleanCode,
             url: link,
             link: link,
             imageUrl: img,
@@ -323,7 +325,8 @@ class DefaultExtension extends MProvider {
     }
 
     async _resolveCard(artist) {
-        const code = typeof artist === "string" ? artist : artist.code;
+        const code = String((typeof artist === "string" ? artist : artist && artist.code) || "").trim().toLowerCase();
+        if (!code) return null;
         const saved = this._storedList().find(x => x.code === code) || {};
         const name = saved.name || "";
         const img = saved.manual || (await this._communityImage(code)) || saved.avatar || "";
@@ -364,13 +367,15 @@ class DefaultExtension extends MProvider {
     _storedList() {
         let list = null;
         try { list = JSON.parse(this._read("weverse_artists") || "null"); } catch (e) { list = null; }
-        if (!Array.isArray(list)) list = [{ code: "", name: "" }];
-        return list.map(a => ({
-            code: a.code,
-            name: a.name || "",
-            avatar: a.avatar || "",
-            manual: a.manual || ""
-        }));
+        if (!Array.isArray(list)) list = [];
+        return list
+            .filter(a => a && String(a.code || "").trim() !== "")
+            .map(a => ({
+                code: String(a.code).trim().toLowerCase(),
+                name: a.name || "",
+                avatar: a.avatar || "",
+                manual: a.manual || ""
+            }));
     }
     _parseAdd(text) {
         const out = [];
@@ -405,10 +410,13 @@ class DefaultExtension extends MProvider {
         let list = this._storedList();
         let changed = false;
         const marked = this._pref(this._remKey(list));
-        if (marked && marked.length && typeof marked !== "string") {
-            list = list.filter(a => marked.indexOf(a.code) === -1);
-            this._write("weverse_rem_n", String(this._num("weverse_rem_n") + 1));
-            changed = true;
+        if (Array.isArray(marked) && marked.length) {
+            const validMarks = marked.filter(v => String(v || "").trim() !== "");
+            if (validMarks.length) {
+                list = list.filter(a => validMarks.indexOf(a.code) === -1);
+                this._write("weverse_rem_n", String(this._num("weverse_rem_n") + 1));
+                changed = true;
+            }
         }
         const added = this._parseAdd(this._pref(this._addKey()));
         if (added.length) {
@@ -434,7 +442,8 @@ class DefaultExtension extends MProvider {
         const syncList = this._sync();
         const cards = [];
         for (const a of syncList) {
-            cards.push(await this._resolveCard(a));
+            const card = await this._resolveCard(a);
+            if (card) cards.push(card);
         }
         return { list: cards, hasNextPage: false };
     }
@@ -446,7 +455,8 @@ class DefaultExtension extends MProvider {
         const q = String(query || "").trim().toLowerCase();
         if (!q) return this.getPopular(1);
         const code = this._codeFromLink(q);
-        return { list: [await this._resolveCard({ code: code, name: "", imageUrl: "" })], hasNextPage: false };
+        const card = await this._resolveCard({ code: code, name: "", imageUrl: "" });
+        return { list: card ? [card] : [], hasNextPage: false };
     }
 
     async getDetail(url) {
@@ -780,22 +790,32 @@ class DefaultExtension extends MProvider {
             } },
             { key: this._addKey(), editTextPreference: {
                 title: "➕ 아티스트 추가",
-                summary: "위버스 주소 또는 코드. 표지를 직접 지정: 코드|이름",
+                summary: "위버스 주소 또는 코드. 표지를 직접 지정하세요.",
                 value: "",
                 dialogTitle: "아티스트 추가",
                 dialogMessage: "예: https://weverse.io/xxx"
             } }
         ];
-        if (list.length) {
-            const view = list.slice().reverse();
-            prefs.push({ key: this._remKey(list), multiSelectListPreference: {
+        const view = list.slice().reverse();
+        const entries = view.length
+            ? view.map(a => a.name ? a.name + " (" + a.code + ")" : a.code)
+            : ["등록된 아티스트 없음"];
+        const entryValues = view.length
+            ? view.map(a => a.code)
+            : [""];
+
+        prefs.push({
+            key: this._remKey(list),
+            multiSelectListPreference: {
                 title: "➖ 아티스트 제거",
-                summary: "아티스트를 선택하고 확인을 누르세요.",
-                entries: view.map(a => a.name ? a.name + " (" + a.code + ")" : a.code),
-                entryValues: view.map(a => a.code),
+                summary: view.length
+                    ? "아티스트를 선택하고 확인을 누르세요."
+                    : "제거할 아티스트가 없습니다.",
+                entries: entries,
+                entryValues: entryValues,
                 values: []
-            } });
-        }
+            }
+        });
         return prefs;
     }
 }
