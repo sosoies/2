@@ -336,11 +336,11 @@ class DefaultExtension extends MProvider {
             {
                 key: "auth_cookie",
                 editTextPreference: {
-                    title: "로그인 쿠키 (연령 제한용)",
-                    summary: "연령 제한 방송·영상을 볼 때만 입력. 비워 두면 사용 안 함",
+                    title: "로그인 쿠키",
+                    summary: "연령 제한 방송·영상을 볼 때만 입력.",
                     value: "",
                     dialogTitle: "mauth-authorization-code",
-                    dialogMessage: "씨미에 로그인한 브라우저의 ci.me 쿠키 mauth-authorization-code 값을 붙여 넣으세요. 쿠키 사용은 계정 제재 위험이 있습니다."
+                    dialogMessage: "F12 > Application > Cookies > mauth-authorization-code 값을 넣으세요."
                 }
             }
         ];
