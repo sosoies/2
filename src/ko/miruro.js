@@ -12,7 +12,7 @@ const mangayomiSources = [
     hasCloudflare: false,
     sourceCodeUrl: "https://raw.githubusercontent.com/sosoies/2/main/src/ko/miruro.js",
     apiUrl: "",
-    version: "6.10.0",
+    version: "6.11.0",
     isManga: false,
     itemType: 1,
     isFullData: false,
@@ -130,7 +130,7 @@ var ANISSIA_BUDGET_MS = 20000;   // 애니시아 검색 전체 제한 시간 (�
 var ANISSIA_REQ_LIMIT = 40;      // 제작자 1명당 최대 HTTP 요청 수
 var ANISSIA_MAX_CREATORS = 5;    // 확인할 제작자 수
 var ANISSIA_CONCURRENCY = 3;     // 제작자 동시 조회 수
-// 애니시아 조회와 동시에 바로 확인하는 한국어 자막 블로그. 애니시아가 확인한 작품의 한국어 제목으로 글을 찾는다. (설정에서 끌 수 있음)
+// 애니시아 조회와 동시에 바로 확인하는 한국어 자막 블로그. 애니시아가 확인한 작품의 한국어 제목으로 글을 찾는다.
 var ANISSIA_EXTRA_BLOGS = [
   { name: "Kairan", website: "https://kairan03.blogspot.com" },
   { name: "Csora", website: "https://csora556.blogspot.com" },
@@ -1799,14 +1799,8 @@ async function _anissiaFindAnime(S, info, log) {
 var _NOT_LN_RX_SPACE = new RegExp("[^" + _LN + "\\s]", "g");
 
 // 전체 흐름: AniList → 애니시아 작품 → 제작자 → 블로그 글 → 자막 파일 → WebVTT
-// Kairan/Csora 블로그 검색 사용 여부 (설정 <접두어>_extra_blogs, 기본 켬)
-function _extraBlogsOn(ext) {
-  return _prefBool(ext, TC_PFX + "_extra_blogs", true);
-}
-
-async function _anissiaRun(ext, anilistId, ep, logs, skipCreators) {
+async function _anissiaRun(ext, anilistId, ep, logs) {
   const log = function (m) { logs.push(String(m)); };
-  if (skipCreators && !_extraBlogsOn(ext)) return { track: null, definitive: true };   // 검색할 곳이 없음
   const deadline = Date.now() + ANISSIA_BUDGET_MS - 500;
   const meta = { ext: ext, req: 0, limit: 30, deadline: deadline, log: log };
 
@@ -1830,10 +1824,10 @@ async function _anissiaRun(ext, anilistId, ep, logs, skipCreators) {
     ? _prequelOffsets(ext, anilistId).catch(function (e) { log("선행작 조회 실패: " + _errMsg(e)); return []; })
     : Promise.resolve([]);
   // 먼저 찾는 쪽이 이긴다: 애니시아 제작자 조회와, 애니시아를 거치지 않는 직접 확인(Kairan, Csora)을 동시에 시작한다.
-  // 직접 확인은 애니시아에 제작자가 등록되지 않았거나 목록 뒤쪽에 있어도 바로 블로그에서 찾는다. (설정에서 끌 수 있음)
-  const extraList = _extraBlogsOn(ext) ? ANISSIA_EXTRA_BLOGS.map(function (x) {
+  // 직접 확인은 애니시아에 제작자가 등록되지 않았거나 목록 뒤쪽에 있어도 바로 블로그에서 찾는다.
+  const extraList = ANISSIA_EXTRA_BLOGS.map(function (x) {
     return { name: x.name, website: x.website, latest: "", isCurrent: false, upd: "", extra: true };
-  }) : [];
+  });
   const extraHosts = extraList.map(function (x) { return _urlHost(x.website); });
 
   const state = { hit: null, failed: false };
@@ -1857,10 +1851,6 @@ async function _anissiaRun(ext, anilistId, ep, logs, skipCreators) {
   })().catch(function (e) { state.failed = true; log("직접 조회 오류: " + _errMsg(e)); });
 
   const viaAnissia = (async function () {
-    if (skipCreators) {
-      log("애니시아 제작자 검색은 설정에서 꺼져 있어 건너뜁니다 (작품의 한국어 제목만 사용해 Kairan/Csora 확인)");
-      return;
-    }
     let creators;
     try { creators = await _anissiaCreators(meta, anime, ep); }
     catch (e) { log("제작자 조회 실패: " + _errMsg(e)); state.failed = true; return; }
@@ -2590,8 +2580,8 @@ class DefaultExtension extends MProvider {
       const anilistId = parts[0];
       const ep = Number(parts[1]);
       if (!anilistId || !isFinite(ep)) return empty;
-      const skipCreators = this.anissiaMode() === "off";
-      const key = anilistId + "|" + ep + (skipCreators ? "|blogs" : "");
+      if (this.anissiaMode() === "off") return empty;
+      const key = anilistId + "|" + ep;
       const hit = _anissiaCache[key];
       if (hit && Date.now() - hit.ts < (hit.result.track ? ANISSIA_OK_TTL : ANISSIA_MISS_TTL)) return hit.result;
       if (_anissiaPending[key]) return await _anissiaPending[key];
@@ -2600,7 +2590,7 @@ class DefaultExtension extends MProvider {
       const task = (async () => {
         let out = { track: null, definitive: false };
         try {
-          out = await _withTimeout(_anissiaRun(this, anilistId, ep, log, skipCreators), ANISSIA_BUDGET_MS);
+          out = await _withTimeout(_anissiaRun(this, anilistId, ep, log), ANISSIA_BUDGET_MS);
         } catch (e) {
           log.push("애니시아 검색 중단: " + _errMsg(e));
         }
@@ -2626,10 +2616,6 @@ class DefaultExtension extends MProvider {
 
   geminiEnabled() {
     return _prefBool(this, "miruro_gemini_mode", true);
-  }
-
-  dropCaptionsEnabled() {
-    return _prefBool(this, TC_PFX + "_drop_captions", true);
   }
 
   koreanSubtitles(subs) {
@@ -2705,15 +2691,6 @@ class DefaultExtension extends MProvider {
     return f(m[1], m[2], m[3], m[4]) + " --> " + f(m[5], m[6], m[7], m[8]);
   }
 
-  // ASS → 글자 자막 변환 시 간판·노래·크레딧 줄을 뺄지 (설정, 기본 제외)
-assSignsDrop() {
-  return _prefBool(this, TC_PFX + "_ass_signs", true);
-}
-
-  // ASS 원본 트랙을 함께 넘길지 (설정, 기본 끔)
-assNativeOn() {
-  return _prefBool(this, TC_PFX + "_ass_native", true);
-}
   parseAss(source) {
     const lines = source.split("\n");
     let order = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"];
@@ -2722,7 +2699,6 @@ assNativeOn() {
     const iStart = order.indexOf("start"), iEnd = order.indexOf("end"), iText = order.indexOf("text");
     if (iStart < 0 || iEnd < 0 || iText < 0) return [];
     const iStyle = order.indexOf("style"), iEffect = order.indexOf("effect");
-    const dropSigns = this.assSignsDrop();
 
     const toVtt = (t) => {
       const m = /(\d+):(\d{2}):(\d{2})[.,](\d{1,3})/.exec(String(t || ""));
@@ -2741,11 +2717,10 @@ assNativeOn() {
       if (!start || !end) continue;
       let text = fields.slice(iText).join(",");
       if (/\\p[1-9]/.test(text)) continue; // 벡터 그리기 줄 제외
-      if (dropSigns) {   // 간판·노래 가사·크레딧처럼 대사가 아닌 줄 제외 (스타일 이름/효과 필드로 판단)
-        const style = iStyle >= 0 ? String(fields[iStyle] || "").trim() : "";
-        const effect = iEffect >= 0 ? String(fields[iEffect] || "").trim() : "";
-        if ((style && _SIGN_STYLE_RX.test(style)) || /^(?:banner|scroll)/i.test(effect)) continue;
-      }
+      // 간판·노래 가사·크레딧처럼 대사가 아닌 줄 제외 (스타일 이름/효과 필드로 판단)
+      const style = iStyle >= 0 ? String(fields[iStyle] || "").trim() : "";
+      const effect = iEffect >= 0 ? String(fields[iEffect] || "").trim() : "";
+      if ((style && _SIGN_STYLE_RX.test(style)) || /^(?:banner|scroll)/i.test(effect)) continue;
       text = text
         .replace(/\{[^}]*\}/g, "")
         .replace(/\\N/g, "\n")
@@ -2993,18 +2968,17 @@ assNativeOn() {
 
     // 같은 문장이 반복되는 자막(가라오케/타이포 효과 줄 등)은 한 번만 번역하고, 영문자가 없는 줄(♪ 등)은 번역하지 않음
     const units = [], unitOf = {}, cueUnit = [], eff = [];
-    const dropOn = this.dropCaptionsEnabled();
     for (let i = 0; i < cues.length; i++) {
-      const tx = dropOn ? (lang === "ja" ? _dropCaptionLinesJa(cues[i].text) : _dropCaptionLines(cues[i].text)) : cues[i].text;
+      const tx = lang === "ja" ? _dropCaptionLinesJa(cues[i].text) : _dropCaptionLines(cues[i].text);
       eff.push(tx);
-      if (dropOn && !tx) { cueUnit.push(-2); continue; }                       // 통째로 제거되는 줄
+      if (!tx) { cueUnit.push(-2); continue; }                       // 통째로 제거되는 줄
       if (!srcRx.test(tx)) { cueUnit.push(-1); continue; }
       if (unitOf[tx] === undefined) { unitOf[tx] = units.length; units.push(tx); }
       cueUnit.push(unitOf[tx]);
     }
     if (!units.length) throw new Error("번역할 영어 대사가 없습니다.");
     const cache = _subTransCache[subtitleUrl] || (_subTransCache[subtitleUrl] = {});
-    const tcHash = _tcHash(original + (dropOn ? "\n#drop1" : ""));
+    const tcHash = _tcHash(original + "\n#drop1");
     const tcName = nameOverride || this.tcLabel();
     let tcFull = false;
     const srv = _srvConf(this);
@@ -3119,7 +3093,7 @@ assNativeOn() {
 
     // Mangayomi는 40초 안에 응답이 없으면 재생 실패로 처리하므로, 시간이 남을 때만 최대 10초 기다린다.
     // (늦게 끝난 검색 결과는 캐시에 남아 다음 재생에 사용됨)
-    const waitMs = mode === "off" && !_extraBlogsOn(this) ? 0 : Math.max(0, Math.min(10000, 28000 - (Date.now() - t0)));
+    const waitMs = mode === "off" ? 0 : Math.max(0, Math.min(10000, 28000 - (Date.now() - t0)));
     let found = null;
     if (waitMs >= 3000) {
       try {
@@ -3128,7 +3102,7 @@ assNativeOn() {
       } catch (e) { found = null; }
     }
     const anissiaTrack = found && found.track ? found.track : null;
-    const assTrack = found && found.assTrack && this.assNativeOn() ? found.assTrack : null;   // ASS 원본 트랙은 설정을 켰을 때만
+    const assTrack = found && found.assTrack ? found.assTrack : null;   // ASS 원본 트랙
     const debugTracks = mode === "on" && found && !anissiaTrack ? [this.anissiaDebugTrack(found.log)] : [];
     const apiKey = this.geminiEnabled() ? this.getGeminiApiKey() : "";
     // 앱 제한시간(약 40초) 안에 끝나도록, 지금까지 쓴 시간을 뺀 나머지를 번역 시간으로 사용
@@ -3188,7 +3162,7 @@ assNativeOn() {
   // 다음 회차(현재 + 1)의 애니시아 검색만 미리 실행한다. 기다리지 않고, 오류는 모두 무시한다.
   // 현재 회차 검색이 진행 중이면 끝난 뒤에 시작한다.
   prefetchNextAnissia(akey, mode) {
-    const anOff = mode === "off" && !_extraBlogsOn(this);   // 애니시아/블로그 검색을 모두 끈 경우에도 Gemini 미리 번역은 따로 동작
+    const anOff = mode === "off";   // 한국어 자막 검색을 끈 경우에도 Gemini 미리 번역은 따로 동작
     const parts = String(akey || "").split("|");
     const ep = Number(parts[1]);
     if (!parts[0] || !isFinite(ep)) return;
@@ -3456,35 +3430,11 @@ getSourcePreferences() {
       {
         key: "miruro_anissia_mode",
         checkBoxPreference: {
-          title: "애니시아 자막",
-          summary: "애니시아에서 자막을 찾습니다. 못 찾았으면 애니시아 진단이라고 표시하고 자막에 아유를 표시합니다.",
+          title: "애니시아·Kairan·Csora 자막",
+          summary: "애니시아와 Kairan·Csora를 동시에 찾아 먼저 찾은 자막을 사용합니다. 못 찾으면 애니시아 진단을 표시합니다.",
           value: true,
     },
   },
-      {
-        key: TC_PFX + "_extra_blogs",
-        checkBoxPreference: {
-          title: "Kairan·Csora 자막",
-          summary: "애니시아와 Kairan·Csora를 동시에 찾아서, 먼저 찾는 쪽을 사용합니다.",
-          value: true,
-        },
-      },
-      {
-        key: TC_PFX + "_ass_native",
-        checkBoxPreference: {
-          title: "ASS 자막",
-          summary: "ASS 자막을 가져옵니다.",
-          value: true,
-        },
-      },
-      {
-        key: TC_PFX + "_ass_signs",
-        checkBoxPreference: {
-          title: "ASS 자막의 간판·노래 줄 제외",
-          summary: "ASS 자막을 글자 자막으로 바꿀 때 대사가 아닌 줄을 뺍니다. 스타일 이름으로 가려내므로 제작자에 따라 남을 수 있습니다.",
-          value: true,
-        },
-      },
       {
         key: TC_PFX + "_jimaku",
         checkBoxPreference: {
@@ -3508,14 +3458,6 @@ getSourcePreferences() {
         checkBoxPreference: {
           title: "Gemini 한국어 번역",
           summary: "자막을 한국어로 번역합니다.",
-          value: true,
-        },
-      },
-      {
-        key: TC_PFX + "_drop_captions",
-        checkBoxPreference: {
-          title: "번역 시 효과음·노래 줄 제거",
-          summary: "효과음, 화자 표시, 신음·비명만 있는 줄, ♪ 노래 줄을 자막에서 제거합니다.",
           value: true,
         },
       },
