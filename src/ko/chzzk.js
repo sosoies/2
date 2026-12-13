@@ -29,12 +29,6 @@ const LIVE_SORTS = [
     ["LATEST", "최신순"]
 ];
 
-const FOLLOW_SORTS = [
-    ["LIVE_FIRST", "온라인 우선 (기본)"],
-    ["LIVE_NAME", "가나다순 (온라인 우선)"],
-    ["NAME", "가나다순 (전체)"]
-];
-
 const TAB_SAVE_OPTIONS = [
     ["0", "저장하지 않음"],
     ["1", "선택한 조건을 인기 탭에 저장"],
@@ -138,18 +132,16 @@ class DefaultExtension extends MProvider {
         const latestSaved = this.pref(`chzzk_latest_saved_${k}`) === "1";
         const popScope = this.pref(`chzzk_pop_scope_${k}`) || "all";
         const popSort = this.pref(`chzzk_pop_sort_${k}`) || "POPULAR";
-        const popFollowSort = this.pref(`chzzk_pop_fsort_${k}`) || "LIVE_FIRST";
         const latestScope = this.pref(`chzzk_latest_scope_${k}`) || "all";
         const latestSort = this.pref(`chzzk_latest_sort_${k}`) || "LATEST";
-        const latestFollowSort = this.pref(`chzzk_latest_fsort_${k}`) || "LIVE_FIRST";
-        return { popSaved, latestSaved, popScope, popSort, popFollowSort, latestScope, latestSort, latestFollowSort };
+        return { popSaved, latestSaved, popScope, popSort, latestScope, latestSort };
     }
 
-    applyTabSave(filters, scope, sort, followSort) {
+    applyTabSave(filters, scope, sort) {
         const action = String(this.filterValue(filters, "tab_save", "0") || "0");
         const scopeLabel = optionLabel(SCOPES, scope, "전체");
         const sortLabel = scope === "following"
-            ? optionLabel(FOLLOW_SORTS, followSort, "온라인 우선 (기본)")
+            ? "시청자순 (온라인) · 가나다순 (오프라인)"
             : optionLabel(LIVE_SORTS, sort, "인기순");
         const k = this.sourceKey;
 
@@ -157,39 +149,33 @@ class DefaultExtension extends MProvider {
             this.setPref(`chzzk_pop_saved_${k}`, "1");
             this.setPref(`chzzk_pop_scope_${k}`, scope || "all");
             this.setPref(`chzzk_pop_sort_${k}`, sort || "POPULAR");
-            this.setPref(`chzzk_pop_fsort_${k}`, followSort || "LIVE_FIRST");
             return `[인기 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "2") {
             this.setPref(`chzzk_latest_saved_${k}`, "1");
             this.setPref(`chzzk_latest_scope_${k}`, scope || "all");
             this.setPref(`chzzk_latest_sort_${k}`, sort || "LATEST");
-            this.setPref(`chzzk_latest_fsort_${k}`, followSort || "LIVE_FIRST");
             return `[최신 탭 저장] ${scopeLabel} · ${sortLabel}`;
         }
         if (action === "3") {
             this.setPref(`chzzk_pop_saved_${k}`, "");
             this.setPref(`chzzk_pop_scope_${k}`, "");
             this.setPref(`chzzk_pop_sort_${k}`, "");
-            this.setPref(`chzzk_pop_fsort_${k}`, "");
             return "[인기 탭 기본값 복원]";
         }
         if (action === "4") {
             this.setPref(`chzzk_latest_saved_${k}`, "");
             this.setPref(`chzzk_latest_scope_${k}`, "");
             this.setPref(`chzzk_latest_sort_${k}`, "");
-            this.setPref(`chzzk_latest_fsort_${k}`, "");
             return "[최신 탭 기본값 복원]";
         }
         if (action === "5") {
             this.setPref(`chzzk_pop_saved_${k}`, "");
             this.setPref(`chzzk_pop_scope_${k}`, "");
             this.setPref(`chzzk_pop_sort_${k}`, "");
-            this.setPref(`chzzk_pop_fsort_${k}`, "");
             this.setPref(`chzzk_latest_saved_${k}`, "");
             this.setPref(`chzzk_latest_scope_${k}`, "");
             this.setPref(`chzzk_latest_sort_${k}`, "");
-            this.setPref(`chzzk_latest_fsort_${k}`, "");
             return "[두 탭 모두 기본값 복원]";
         }
         return "";
@@ -276,14 +262,14 @@ class DefaultExtension extends MProvider {
     }
 
     getPopular(page) {
-        const { popSaved, popScope, popSort, popFollowSort } = this.tabPrefs;
-        if (popSaved && popScope === "following") return this.followingList("", page, "", popFollowSort);
+        const { popSaved, popScope, popSort } = this.tabPrefs;
+        if (popSaved && popScope === "following") return this.followingList("", page, "");
         return this.liveList(popSaved ? popSort : "POPULAR", page);
     }
 
     getLatestUpdates(page) {
-        const { latestSaved, latestScope, latestSort, latestFollowSort } = this.tabPrefs;
-        if (latestSaved && latestScope === "following") return this.followingList("", page, "", latestFollowSort);
+        const { latestSaved, latestScope, latestSort } = this.tabPrefs;
+        if (latestSaved && latestScope === "following") return this.followingList("", page, "");
         return this.liveList(latestSaved ? latestSort : "LATEST", page);
     }
 
@@ -378,10 +364,6 @@ class DefaultExtension extends MProvider {
                 values: LIVE_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
             },
             {
-                type_name: "SelectFilter", type: "follow_sort", name: "팔로우 정렬", state: 0,
-                values: FOLLOW_SORTS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
-            },
-            {
                 type_name: "SelectFilter", type: "tab_save", name: "인기/최신 탭 저장", state: 0,
                 values: TAB_SAVE_OPTIONS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
             }
@@ -402,10 +384,9 @@ class DefaultExtension extends MProvider {
         const q = String(query || "").trim();
         const scope = this.filterValue(filters, "scope", "all");
         const sort = this.filterValue(filters, "live_sort", "POPULAR");
-        const followSort = this.filterValue(filters, "follow_sort", "LIVE_FIRST");
-        const notice = page === 1 ? this.applyTabSave(filters, scope, sort, followSort) : "";
+        const notice = page === 1 ? this.applyTabSave(filters, scope, sort) : "";
 
-        if (scope === "following") return this.followingList(q, page, notice, followSort);
+        if (scope === "following") return this.followingList(q, page, notice);
         if (!q) return this.liveList(sort, page, notice); // no keyword: browse live streams
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
 
@@ -437,11 +418,54 @@ class DefaultExtension extends MProvider {
         return { list, hasNextPage: channelRows.length >= PAGE_SIZE && list.length > 0 };
     }
 
-    async followingList(q, page, notice = "", followSort = "LIVE_FIRST") {
+    viewerCount(row, channel, liveMap) {
+        const id = (row && row.channelId) || (channel && channel.channelId) || "";
+        const candidates = [
+            liveMap && id && liveMap.get(id),
+            row && row.streamer && row.streamer.concurrentUserCount,
+            row && row.live && row.live.concurrentUserCount,
+            row && row.concurrentUserCount,
+            channel && channel.concurrentUserCount
+        ];
+        for (const val of candidates) {
+            const num = Number(val);
+            if (Number.isFinite(num) && num >= 0) return num;
+        }
+        return 0;
+    }
+
+    async liveViewerMap() {
+        const map = new Map();
+        let cursor = "";
+        for (let i = 0; i < SCAN_PAGES; i++) {
+            let content;
+            try {
+                content = await this.api(`/service/v1/lives?size=50&sortType=POPULAR${cursor}`);
+            } catch {
+                break;
+            }
+            const rows = (content && content.data) || [];
+            for (const row of rows) {
+                const cid = row && row.channel && row.channel.channelId;
+                const viewers = Number(row && row.concurrentUserCount);
+                if (cid && Number.isFinite(viewers) && viewers >= 0 && !map.has(cid)) {
+                    map.set(cid, viewers);
+                }
+            }
+            cursor = rows.length ? this.cursorQuery(content && content.page && content.page.next) : "";
+            if (!cursor) break;
+        }
+        return map;
+    }
+
+    async followingList(q, page, notice = "") {
         if (!Number.isInteger(page) || page < 1) throw new Error("Bad page number.");
         if (!this.pref("nid_aut") || !this.pref("nid_ses"))
             throw new Error("팔로우 스트리머를 보려면 확장 설정에 NID_AUT와 NID_SES를 입력해 주세요.");
-        const content = await this.api("/service/v1/channels/followings?page=0&size=505");
+        const [content, liveMap] = await Promise.all([
+            this.api("/service/v1/channels/followings?page=0&size=505"),
+            this.liveViewerMap().catch(() => new Map())
+        ]);
         const rows = (content && (content.followingList || content.data)) || [];
         const needle = q.toLowerCase();
         const live = [], offline = [], seen = new Set();
@@ -452,11 +476,12 @@ class DefaultExtension extends MProvider {
             const rawName = String((channel && channel.channelName) || "").trim() || id;
             if (needle && !rawName.toLowerCase().includes(needle)) continue;
             seen.add(id);
-            const isLive = !!((row.streamer && row.streamer.openLive) || (channel && channel.openLive));
+            const isLive = !!((row.streamer && row.streamer.openLive) || (channel && channel.openLive) || liveMap.has(id));
             const statusText = isLive ? "온라인" : "오프라인";
             const item = {
                 rawName,
                 isLive,
+                viewers: isLive ? this.viewerCount(row, channel, liveMap) : 0,
                 card: {
                     name: `${rawName} · ${statusText}`,
                     link: this.channelLink(id),
@@ -466,16 +491,9 @@ class DefaultExtension extends MProvider {
             (isLive ? live : offline).push(item);
         }
 
-        let ordered;
-        if (followSort === "NAME") {
-            ordered = live.concat(offline).sort((a, b) => compareKoreanName(a.rawName, b.rawName));
-        } else if (followSort === "LIVE_NAME") {
-            live.sort((a, b) => compareKoreanName(a.rawName, b.rawName));
-            offline.sort((a, b) => compareKoreanName(a.rawName, b.rawName));
-            ordered = live.concat(offline);
-        } else {
-            ordered = live.concat(offline);
-        }
+        live.sort((a, b) => (b.viewers - a.viewers) || compareKoreanName(a.rawName, b.rawName));
+        offline.sort((a, b) => compareKoreanName(a.rawName, b.rawName));
+        const ordered = live.concat(offline);
 
         const all = ordered.map(x => x.card);
         const start = (page - 1) * PAGE_SIZE;
