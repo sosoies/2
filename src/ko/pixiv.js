@@ -18,7 +18,6 @@ const PX_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTM
 const PX_UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PX_QUALITY = ["thumb_mini", "small", "regular", "original"];
 
-// getFilterList 의 인덱스와 반드시 일치해야 합니다.
 const F = {
     SPECIAL: 1,
     TYPE: 2,
