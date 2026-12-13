@@ -790,7 +790,7 @@ class DefaultExtension extends MProvider {
             } },
             { key: this._addKey(), editTextPreference: {
                 title: "➕ 아티스트 추가",
-                summary: "위버스 주소 또는 코드. 표지를 직접 지정하세요.",
+                summary: "위버스 주소 또는 코드를 입력하세요.",
                 value: "",
                 dialogTitle: "아티스트 추가",
                 dialogMessage: "예: https://weverse.io/xxx"
