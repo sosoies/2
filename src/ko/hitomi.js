@@ -681,9 +681,9 @@ class DefaultExtension extends MProvider {
         key: this.tagAddKey(),
         editTextPreference: {
           title: "➕ 제외 태그 추가",
-          summary: "목록에서 제외할 태그를 쉼표(,)로 구분해 추가합니다.",
+          summary: "제외할 태그를 추가합니다.",
           dialogTitle: "제외 태그 추가",
-          dialogMessage: "예: rape, female:snuff, 거유 ♀ (쉼표 또는 줄바꿈으로 여러 개 입력 가능)",
+          dialogMessage: "예: Anal, Anal ♀, female:Anal",
           text: "",
           value: ""
         }
@@ -692,7 +692,7 @@ class DefaultExtension extends MProvider {
         key: this.tagRemoveKey(customTags),
         multiSelectListPreference: {
           title: "➖ 제외 태그 제거",
-          summary: "추가한 제외 태그를 선택하고 확인을 누르면 제거됩니다.",
+          summary: "제외 태그를 선택하고 확인을 누르세요.",
           entries: view.map(t => t.label || t.id),
           entryValues: view.map(t => t.id),
           values: []
