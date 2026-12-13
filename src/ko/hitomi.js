@@ -4,7 +4,7 @@ const mangayomiSources = [
     name: "Hitomi",
     lang: "ko",
     baseUrl: "https://hitomi.la",
-    version: "1.1.1",
+    version: "1.0.0",
     isNsfw: !0
   }
 ];
