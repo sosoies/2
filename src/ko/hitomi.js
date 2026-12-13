@@ -19,31 +19,15 @@ const STORE_TAG_LINKS = "hitomi_custom_exclude_tags";
 const STORE_TAG_ADD_N = "hitomi_tag_add_n";
 const STORE_TAG_REM_N = "hitomi_tag_rem_n";
 
-// 코드에 고정해 둘 기본 제외 태그 목록 (추가한 태그와 합쳐집니다)
+// 코드에 고정해 둘 기본 제외 태그 목록
 const HITOMI_DEFAULT_EXCLUDES = [
-"male:yaoi",
-"male:males only",  
-"male:furry",
-"female:furry",
-"female:insect_girl",
-"female:insect",
-"male:amputee",
-"female:amputee",
-"male:guro",
-"female:guro",
-"male:snuff",
-"female:snuff",
-"male : scat",
-"female : scat",
-"male:necrophilia",
-"female:necrophilia",
-"female:robot",
-"female:goblin",
-"male:goblin",
-"female:shemale"
+  "male:yaoi","male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
+  "male:amputee", "female:amputee", "male:guro", "female:guro", "male:snuff", "female:snuff", "male : scat",
+  "female : scat", "male:necrophilia", "female:necrophilia", "female:robot", "female:goblin", "male:goblin",
+  "female:shemale"
 ];
 
-// 영문 소문자 태그 -> 한국어 태그명 매핑 (필요한 태그를 계속 추가하세요)
+// 영문 소문자 태그 -> 한국어 태그명 매핑
 const HITOMI_TAG_KO = {};
 
 const HITOMI_LANGS = [
