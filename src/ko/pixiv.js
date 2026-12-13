@@ -947,7 +947,7 @@ class DefaultExtension extends MProvider {
                 key: "pref_image_quality",
                 listPreference: {
                     title: "이미지 화질",
-                    summary: "%s",
+                    summary: "",
                     valueIndex: 3,
                     entries: ["썸네일 (최소)", "작게", "보통", "원본"],
                     entryValues: ["thumb_mini", "small", "regular", "original"],
