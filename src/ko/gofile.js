@@ -431,7 +431,7 @@ class DefaultExtension extends MProvider {
     savedLinks() {
         var memo = this._linksMemo;
         if (memo && Date.now() - memo.at < 1500) return memo.list.slice();
-        if (this._syncing) return this.readJson(STORE_LINKS, []);
+        if (this._syncing) return this.readJson(STORE_LINKS, []).filter(function (l) { return l && l.code; });
         this._syncing = true;
         try { return this.syncLinks(); } finally { this._syncing = false; }
     }
@@ -439,15 +439,12 @@ class DefaultExtension extends MProvider {
     syncLinks() {
         var links = this.readJson(STORE_LINKS, []);
         if (!Array.isArray(links)) links = [];
-        var changed = false;
-
-        if (!links.length) {
-            links.push({ code: "9zi9Hl", name: "Suzu" });
-            changed = true;
-        }
+        var beforeLen = links.length;
+        links = links.filter(function (l) { return l && l.code; });
+        var changed = links.length !== beforeLen;
 
         var push = function (l) {
-            if (!l.code) return;
+            if (!l || !l.code) return;
             for (var i = 0; i < links.length; i++) {
                 if (links[i].code === l.code) {
                     var old = links.splice(i, 1)[0];
@@ -484,6 +481,7 @@ class DefaultExtension extends MProvider {
     }
 
     customName(code) {
+        if (!code) return "";
         var links = this.savedLinks();
         for (var i = 0; i < links.length; i++) if (links[i].code === code) return links[i].name;
         return "";
@@ -805,7 +803,7 @@ class DefaultExtension extends MProvider {
 
     async getPopular(page) {
         if (page > 1) return { list: [], hasNextPage: false };
-        var links = this.savedLinks().slice().reverse(), self = this;
+        var links = this.savedLinks().filter(function (l) { return l && l.code; }).slice().reverse(), self = this;
         return { list: links.map(function (l) { return self.card(l.code, l.name); }), hasNextPage: false };
     }
 
@@ -821,7 +819,7 @@ class DefaultExtension extends MProvider {
             return this.bunkrSearch(q, page || 1, "album");
         }
         if ((page || 1) > 1) return { list: [], hasNextPage: false };
-        var allSaved = this.savedLinks().slice().reverse(), self2 = this;
+        var allSaved = this.savedLinks().filter(function (l) { return l && l.code; }).slice().reverse(), self2 = this;
         return { list: allSaved.map(function (l) { return self2.card(l.code, l.name); }), hasNextPage: false };
     }
 
@@ -965,7 +963,7 @@ class DefaultExtension extends MProvider {
             this._linksMemo = null;
             try { this.savedLinks(); } catch (e) {}
         }
-        var links = this.readJson(STORE_LINKS, []);
+        var links = this.readJson(STORE_LINKS, []).filter(function (l) { return l && l.code; });
         var pInfo = this.infoMap(), pFm = this.filesMap();
         var niceOf = function (code) {
             var t = (pInfo[code] && pInfo[code].name) || (pFm[code] && pFm[code].title) || "";
