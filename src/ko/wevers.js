@@ -152,8 +152,7 @@ class DefaultExtension extends MProvider {
 
     async _getJson(path, params, post) {
         const client = new Client();
-        const manual = String(this._pref("sign_key") || "").trim();
-        const first = this._key || manual || _SIGN_KEY;
+        const first = this._key || _SIGN_KEY;
         const call = (k) => post
             ? client.post(this._sign(path, params, k), Object.assign(this._apiHeaders(), { "Content-Type": "application/json" }), "{}")
             : client.get(this._sign(path, params, k), this._apiHeaders());
@@ -758,20 +757,16 @@ class DefaultExtension extends MProvider {
 
     _basePrefs(addKey) {
         return [
+            { key: "access_token", editTextPreference: {
+                title: "로그인 쿠키", summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
+                value: "", dialogTitle: "we2_access_token", dialogMessage: "F12 > Application > Cookies > we2_access_token 값을 넣으세요."
+            } },
             { key: addKey, editTextPreference: {
                 title: "➕ 아티스트 추가",
                 summary: "위버스 주소 또는 코드를 입력하세요. 여러 개는 쉼표로 구분합니다.",
                 value: "",
                 dialogTitle: "아티스트 추가",
                 dialogMessage: "예: https://weverse.io/xxx"
-            } },
-            { key: "sign_key", editTextPreference: {
-                title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
-                value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
-            } },
-            { key: "access_token", editTextPreference: {
-                title: "액세스 토큰", summary: "본인 계정으로 볼 수 있는 영상이 필요할 때 입력",
-                value: "", dialogTitle: "액세스 토큰", dialogMessage: "이 기기 안에서만 사용됩니다"
             } }
         ];
     }
@@ -779,9 +774,13 @@ class DefaultExtension extends MProvider {
     _buildPrefs() {
         const list = this._sync();
         const prefs = [
+            { key: "access_token", editTextPreference: {
+                title: "로그인 쿠키", summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
+                value: "", dialogTitle: "we2_access_token", dialogMessage: "F12 > Application > Cookies > we2_access_token 값을 넣으세요."
+            } },
             { key: this._addKey(), editTextPreference: {
                 title: "➕ 아티스트 추가",
-                summary: "위버스 주소 또는 코드. 표지를 직접 지정: 코드|이름|이미지주소",
+                summary: "위버스 주소 또는 코드. 표지를 직접 지정: 코드|이름",
                 value: "",
                 dialogTitle: "아티스트 추가",
                 dialogMessage: "예: https://weverse.io/xxx"
@@ -797,15 +796,6 @@ class DefaultExtension extends MProvider {
                 values: []
             } });
         }
-        return prefs.concat([
-            { key: "sign_key", editTextPreference: {
-                title: "서명 키(고급)", summary: "403 오류가 계속될 때만 입력 (보통 비워 두세요)",
-                value: "", dialogTitle: "서명 키", dialogMessage: "자동으로 찾지 못했을 때만 사용"
-            } },
-            { key: "access_token", editTextPreference: {
-                title: "로그인 쿠키", summary: "웹뷰 쿠키 전달이 지원되지 않는 환경에서만 사용하세요.",
-                value: "", dialogTitle: "we2_access_token", dialogMessage: "F12 > Application > Cookies > we2_access_token 값을 넣으세요."
-            } }
-        ]);
+        return prefs;
     }
-    }
+}
