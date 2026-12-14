@@ -60,6 +60,14 @@ const chosen = (e, t) => {
 
 const https = (e) => String(e || "").trim().replace(/^\/\//, "https://");
 
+// namu.la 이미지는 type 파라미터가 없거나 목록용이면 축소본이 오므로 원본을 요청한다.
+const originalImage = (url) => {
+  if (!/^https?:\/\/[^\/?#]*namu\.la\//i.test(url)) return url;
+  const [base, query = ""] = url.replace(/&amp;/g, "&").split("?");
+  const params = query.split("&").filter((p) => p && !/^type=/.test(p));
+  return `${base}?${[...params, "type=orig"].join("&")}`;
+};
+
 const encodeCategory = (cat) => {
   const raw = String(cat || "");
   if (!raw) return "";
@@ -321,7 +329,7 @@ class DefaultExtension extends MProvider {
 
     for (const item of o) {
       if (item.id && item.title) {
-        const thumb = https(item.thumbnailUrl);
+        const thumb = originalImage(https(item.thumbnailUrl));
         if (!/^https?:\/\/\S+/.test(thumb)) continue;
 
         const link = `/b/${s}/${item.id}`;
@@ -398,7 +406,7 @@ class DefaultExtension extends MProvider {
     return {
       name: s,
       link: r,
-      imageUrl: a[0] || "",
+      imageUrl: originalImage(a[0] || ""),
       status: 1,
       author: String(t.nickname || "").trim(),
       genre: t.categoryDisplayName ? [String(t.categoryDisplayName)] : [],
