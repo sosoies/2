@@ -1,14 +1,12 @@
-const mangayomiSources = [{
-    id: 1934160751,
-    name: "hentai.tv",
+const mangayomiSources = [
+  {
+    name: "hentaitv",
     lang: "ko",
     baseUrl: "https://hentai.tv",
-    version: "1.7.1",
-    isNsfw: !0,
-    hasCloudflare: !1,
-    itemType: 1,
-    isManga: !1
-}];
+    version: "1.0.0",
+    isNsfw: !0
+  }
+];
 
 const SHA_K = [
     1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
