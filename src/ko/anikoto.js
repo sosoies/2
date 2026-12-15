@@ -1,25 +1,10 @@
 const mangayomiSources = [
   {
     name: "AniKoto",
-    id: 1356478903,
     lang: "ko",
     baseUrl: "https://anikototv.to",
-    iconUrl: "https://www.google.com/s2/favicons?sz=256&domain=https://anikototv.to",
-    typeSource: "single",
-    itemType: 1,
-    version: "0.5.0-ko",
-    pkgPath: "anime/src/ko/anikoto.js",
-    isManga: false,
-    isNsfw: false,
-    hasCloudflare: false,
-    isFullData: false,
-    appMinVerReq: "0.5.0",
-    sourceCodeUrl: "https://raw.githubusercontent.com/sosoies/2/main/src/ko/anikoto.min.js",
-    dateFormat: "",
-    dateFormatLocale: "",
-    additionalParams: "",
-    sourceCodeLanguage: 1,
-    notes: "한국어 UI + 애니시아 · Jimaku · Gemini 한국어 자막",
+    version: "1.0.0",
+    isNsfw: !0
   }
 ];
 
