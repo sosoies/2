@@ -4,7 +4,6 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://everia.club",
     version: "1.0.0",
-    isNsfw: true
   }
 ];
 
