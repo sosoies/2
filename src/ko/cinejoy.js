@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "Cinejoy",
-    lang: "ko",
     baseUrl: "https://cinejoy.pk",
     version: "1.0.0",
   }
