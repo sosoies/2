@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "Everia.club",
-    lang: "ko",
     baseUrl: "https://everia.club",
     version: "1.0.0",
   }
