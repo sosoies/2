@@ -2,7 +2,6 @@ const mangayomiSources = [
     {
     id: 48182461,
     name: "Marumaru Manga",
-    lang: "ko",
     baseUrl: "https://marumaru112.com",
     itemType: 0,
     isManga: true,
@@ -12,7 +11,6 @@ const mangayomiSources = [
   {
     id: 48182462,
     name: "Marumaru Toon",
-    lang: "ko",
     baseUrl: "https://marumaru112.com",
     itemType: 0,
     isManga: true,
@@ -22,10 +20,9 @@ const mangayomiSources = [
   {
     id: 48182463,
     name: "Marumaru Novel",
-    lang: "ko",
     baseUrl: "https://marumaru112.com",
     itemType: 0,
-    isManga: true,
+    isManga: false,
     version: "1.0.0",
     additionalParams: '{"media":"NOVEL"}',
   },
