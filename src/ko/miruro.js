@@ -4,7 +4,6 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://www.miruro.to",
     version: "1.0.0",
-    isNsfw: false,
     notes: "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
   },
 ];
