@@ -1,18 +1,11 @@
 const mangayomiSources = [
-    {
-        "name": "Gofile",
-        "lang": "ko",
-        "baseUrl": "https://gofile.io",
-        "apiUrl": "",
-        "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=https://gofile.io",
-        "typeSource": "single",
-        "isNsfw": true,
-        "itemType": 1,
-        "version": "1.0.0",
-        "dateFormat": "",
-        "dateFormatLocale": "",
-        "pkgPath": "anime/src/ko/gofile.js",
-    },
+  {
+    name: "Gofile",
+    lang: "ko",
+    baseUrl: "https://gofile.io",
+    version: "1.0.0",
+    isNsfw: !0
+  }
 ];
 
 const STORE_LINKS = "gofile_saved_links";
