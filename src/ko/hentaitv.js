@@ -17,14 +17,9 @@ const SHA_K = [
     1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
 ];
 
-// 자막 번역 결과 캐시 (자막 URL -> {고유 문장 번호: 번역문})
 const SUB_CACHE = {};
-// 진행 중인 백그라운드 번역 (자막 URL -> {promise, state})
 const SUB_JOBS = {};
-// Gemini 요청 한도(429) 이후 이 시각까지 새 번역 요청을 보내지 않음
 let GEMINI_COOL_UNTIL = 0;
-// ── 효과음·노래 줄 제거 (번역 전에 영어 자막에서 기본 제거) ─────────────────────
-// 지우는 것: 괄호 효과음 라벨 [sighs] (laughs), 대문자 화자 표시 SAKURA:, 신음·비명만 있는 줄, ♪ 가 붙은 노래 줄, 글자가 없는 줄
 const _VOCAL_RE = /^(?:a+h+n*|aa+h*|u+g*h+n*|uh+|u+n+|h+m+|m{2,}p*h*|n{2,}g*h*|n+h+|(?:h[aeio]){2,}h*|ha{2,}h*|h+a+h+n*|ha+n+|k+h+|g+h+|ngh+|o{2,}h*|oo+h+|oh{2,}|hn+|a+n+|m+p+h+|[kh]+y+a+h*)$/i;
 function _dropCaptionLines(text) {
     const out = [];
@@ -32,23 +27,22 @@ function _dropCaptionLines(text) {
     for (let li = 0; li < lines.length; li++) {
         let v = lines[li].trim();
         if (!v) continue;
-        if (/[♪♫♬♩]/.test(v)) continue;                         // ♪ 가사
-        // 짧은 괄호 라벨 (3단어 이하, 문장부호 없음): 효과음 / 화자
+        if (/[♪♫♬♩]/.test(v)) continue;
         v = v.replace(/[\[(（［]([^\[\]()（）［］\n]{1,24})[\])）］]/g, function (m, inner) {
             const s = inner.trim();
             if (!s || /[.,!?…:]/.test(s) || s.split(/\s+/).length > 3) return m;
             return " ";
         }).trim();
-        v = v.replace(/^[A-Z][A-Z0-9 .'-]{0,20}:\s+/, "").trim();                    // SAKURA: 대사
-        if (!/[A-Za-z0-9]/.test(v)) continue;                                        // 남은 글자가 없음
+        v = v.replace(/^[A-Z][A-Z0-9 .'-]{0,20}:\s+/, "").trim();
+        if (!/[A-Za-z0-9]/.test(v)) continue;
         const words = v.split(/[\s,.!?…~-]+/).filter(Boolean);
-        if (words.length && words.every(function (w) { return _VOCAL_RE.test(w); })) continue;   // 신음·비명
+        if (words.length && words.every(function (w) { return _VOCAL_RE.test(w); })) continue;
         out.push(v.replace(/\s{2,}/g, " "));
     }
     return out.join("\n");
 }
-let GEMINI_COOL_DAILY = false;      // 쉬는 이유가 "하루 사용량 소진"인지
-let GEMINI_CFG_OK = 0;              // 모델이 받아 준 요청 설정 번호 (0: 생각 수준 낮춤 + 응답 형식 지정, 2: 가장 단순)
+let GEMINI_COOL_DAILY = false;
+let GEMINI_CFG_OK = 0;
 const GEMINI_SYSTEM_PROMPT = [
     "You are an expert anime subtitle translator. Translate English subtitle lines into natural spoken Korean.",
     'The user message is a JSON array of {"i": number, "t": string}. Reply with a JSON array of {"i": number, "t": string}: every input line exactly once, with the same "i" and the Korean translation in "t". Never merge, split, drop or reorder lines.',
@@ -129,66 +123,17 @@ const utf8Bytes = e => Uint8Array.from(
     GEMINI_MODE_KEY = "hentai_gemini_mode",
     GEMINI_PREFETCH_KEY = "hentai_gemini_prefetch",
 GENRES = [
-    ["", "전체"],
-    ["ahegao", "ahegao"],
-    ["anal", "Anal"],
-    ["bdsm", "bdsm"],
-    ["big-boobs", "Big Boobs"],
-    ["blow-job", "blow-job"],
-    ["bondage", "Bondage"],
-    ["boob-job", "boob-job"],
-    ["censored", "censored"],
-    ["comedy", "Comedy"],
-    ["cosplay", "cosplay"],
-    ["creampie", "creampie"],
-    ["dark-skin", "dark-skin"],
-    ["facial", "facial"],
-    ["fantasy", "fantasy"],
-    ["filmed", "filmed"],
-    ["foot-job", "foot-job"],
-    ["futanari", "futanari"],
-    ["gangbang", "gangbang"],
-    ["glasses", "Glasses"],
-    ["hand-job", "hand-job"],
-    ["harem", "harem"],
-    ["hd", "hd"],
-    ["incest", "Incest"],
-    ["inflation", "inflation"],
-    ["lactation", "lactation"],
-    ["loli", "Loli"],
-    ["maid", "Maid"],
-    ["masturbation", "masturbation"],
-    ["milf", "milf"],
-    ["mind-break", "mind-break"],
-    ["mind-control", "mind-control"],
-    ["monster", "monster"],
-    ["ntr", "ntr"],
-    ["nurse", "nurse"],
-    ["oral", "oral"],
-    ["orgy", "orgy"],
-    ["plot", "plot"],
-    ["pov", "pov"],
-    ["pregnant", "pregnant"],
-    ["public-sex", "public-sex"],
-    ["rape", "rape"],
-    ["reverse-rape", "reverse-rape"],
-    ["rimjob", "rimjob"],
-    ["romance", "Romance"],
-    ["scat", "scat"],
-    ["school-girl", "School"],
-    ["shota", "shota"],
-    ["softcore", "softcore"],
-    ["swimsuit", "Swimsuit"],
-    ["teacher", "teacher"],
-    ["tentacle", "tentacle"],
-    ["threesome", "threesome"],
-    ["toys", "toys"],
-    ["uncensored", "Uncensored"],
-    ["vanilla", "Vanilla"],
-    ["virgin", "Virgin"],
-    ["watersports", "watersports"],
-    ["x-ray", "x-ray"],
-    ["yuri", "yuri"]
+    ["", "전체"], ["ahegao", "ahegao"], ["anal", "Anal"],["bdsm", "bdsm"], ["big-boobs", "Big Boobs"], ["blow-job", "blow-job"],
+    ["bondage", "Bondage"], ["boob-job", "boob-job"], ["censored", "censored"], ["comedy", "Comedy"], ["cosplay", "cosplay"],
+    ["creampie", "creampie"], ["dark-skin", "dark-skin"], ["facial", "facial"], ["fantasy", "fantasy"], ["filmed", "filmed"],
+    ["foot-job", "foot-job"], ["futanari", "futanari"], ["gangbang", "gangbang"], ["glasses", "Glasses"], ["hand-job", "hand-job"],
+    ["harem", "harem"], ["hd", "hd"], ["incest", "Incest"], ["inflation", "inflation"], ["lactation", "lactation"], ["loli", "Loli"],
+    ["maid", "Maid"], ["masturbation", "masturbation"], ["milf", "milf"], ["mind-break", "mind-break"], ["mind-control", "mind-control"],
+    ["monster", "monster"], ["ntr", "ntr"], ["nurse", "nurse"], ["oral", "oral"], ["orgy", "orgy"], ["plot", "plot"], ["pov", "pov"],
+    ["pregnant", "pregnant"], ["public-sex", "public-sex"], ["rape", "rape"], ["reverse-rape", "reverse-rape"], ["rimjob", "rimjob"],
+    ["romance", "Romance"], ["scat", "scat"], ["school-girl", "School"], ["shota", "shota"], ["softcore", "softcore"], ["swimsuit", "Swimsuit"],
+    ["teacher", "teacher"], ["tentacle", "tentacle"], ["threesome", "threesome"], ["toys", "toys"], ["uncensored", "Uncensored"], ["vanilla", "Vanilla"],
+    ["virgin", "Virgin"], ["watersports", "watersports"], ["x-ray", "x-ray"], ["yuri", "yuri"]
 ]
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
     text = (e, t) => String((t ? e?.selectFirst(t) : e)?.text || "").replace(/\s+/g, " ").trim(),
@@ -259,7 +204,6 @@ GENRES = [
         return void 0 !== s ? s : new RegExp(`<template[^>]*\\bid="${t}"[^>]*>\\s*<p>([^<]*)</p>`).exec(e)?.[1] || ""
     };
 
-// ── 설정 값 판별 헬퍼 (체크박스 true/false 및 기존 "on"/"off" 문자열 호환) ────────
 function _isPrefOff(v) {
     return v === false || v === "false" || v === 0 || String(v ?? "").toLowerCase() === "off";
 }
@@ -270,15 +214,12 @@ function _isPrefOn(v, defaultOn = true) {
     return defaultOn;
 }
 
-// ── 번역 서버 저장 (앱 안 영구 저장은 없음) ───────────────────────────────────
-// 번역한 자막을 서버에 올리고, 같은 자막을 다시 열면 서버에서 받아 온다. 앱 설정 저장소에는 아무것도 저장하지 않는다.
-// 서버 주소·토큰·켜기/끄기는 확장 설정에서 바꾼다. 설정의 주소 입력칸에는 아래 기본 주소가 미리 들어 있다. 키는 원문 자막 내용의 해시.
 var SUB_SERVER_DEFAULT = "";
 var TC_PFX = "hentai";
-var _srvAsked = {};                 // 해시 -> 마지막으로 서버에 물어본 시각
-var _srvSent = {};                  // 해시 -> 서버에 올린(또는 서버에 있던) 번역 문장 수
-var _tcLastHit = {};                // 자막 주소 -> 서버 저장본으로 완성했는지
-var _subRejected = {};              // 자막 주소 -> { n: 거부된 문장 수, reason }
+var _srvAsked = {};
+var _srvSent = {};
+var _tcLastHit = {};
+var _subRejected = {};
 
 function _tcHash(str) {
   str = String(str || "");
@@ -308,7 +249,6 @@ function _srvHeaders(conf) {
   if (conf.token) h["Authorization"] = "Bearer " + conf.token;
   return h;
 }
-// 서버 형식: 읽기 GET <주소>?h=<해시> → 번역 배열(또는 {arr:[...]}), 쓰기 POST <주소> {h,name,total,done,arr}
 async function _srvLoad(ext, conf, hash, n) {
   try {
     var q = conf.url + (conf.url.indexOf("?") >= 0 ? "&" : "?") + "h=" + encodeURIComponent(hash);
@@ -371,7 +311,6 @@ class DefaultExtension extends MProvider {
         return String(r.body || "")
     }
 
-    // 설정 값 읽기 (앱 버전에 따라 방식이 달라 두 방식을 모두 시도)
     getPreference(key) {
         try {
             const v = getPreferenceValue(this.source.id, key);
@@ -380,7 +319,6 @@ class DefaultExtension extends MProvider {
         try { return new SharedPreferences().get(key); } catch (e) { return null; }
     }
 
-    // 저장된 번역 목록에 표시할 이름 (에피소드 주소 기반)
     tcLabel() {
         try {
             const s = String(this._tcKey || "").replace(/-/g, " ").trim();
@@ -388,7 +326,6 @@ class DefaultExtension extends MProvider {
         } catch (e) { return ""; }
     }
 
-    // 설정 화면 항목
     getSourcePreferences() {
         return this.baseSourcePreferences();
     }
@@ -445,7 +382,6 @@ class DefaultExtension extends MProvider {
         }];
     }
 
-    // Gemini 번역 켜기/끄기 (기본: 켬)
     geminiEnabled() {
         let v;
         try { v = getPreferenceValue(this.source.id, GEMINI_MODE_KEY); } catch (e) {}
@@ -455,12 +391,9 @@ class DefaultExtension extends MProvider {
         return _isPrefOn(v, true);
     }
 
-    // Mangayomi에 저장된 API 키 읽기
-    // 앱 버전에 따라 동작하는 방식이 달라서 두 방식을 모두 시도한다.
     getGeminiApiKey() {
         const log = [];
 
-        // 방식 1: getPreferenceValue(sourceId, key)
         try {
             const v = getPreferenceValue(this.source.id, GEMINI_PREF_KEY);
             log.push("gpv=" + typeof v + ":" + String(v ?? "").length);
@@ -472,7 +405,6 @@ class DefaultExtension extends MProvider {
             log.push("gpv err " + String(e?.message || e).slice(0, 40));
         }
 
-        // 방식 2: SharedPreferences().get(key)
         try {
             const v = new SharedPreferences().get(GEMINI_PREF_KEY);
             log.push("sp=" + typeof v + ":" + String(v ?? "").length);
@@ -484,13 +416,10 @@ class DefaultExtension extends MProvider {
             log.push("sp err " + String(e?.message || e).slice(0, 40));
         }
 
-        // 실패 원인을 안내 자막에 표시하기 위해 저장
         this._keyLog = log.join(" / ");
         return "";
     }
 
-    // 자막 시간 줄을 표준 WebVTT 형식(HH:MM:SS.mmm --> HH:MM:SS.mmm)으로 정규화
-    // (쉼표 구분 SRT식 시간, 시간 생략 형식, 큐 설정 등을 정리)
     normalizeTiming(timing) {
         const m = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/.exec(String(timing || ""));
         if (!m) return String(timing || "");
@@ -504,7 +433,6 @@ class DefaultExtension extends MProvider {
         return f(m[1], m[2], m[3], m[4]) + " --> " + f(m[5], m[6], m[7], m[8]);
     }
 
-    // WebVTT 자막 파싱
     parseVtt(vtt) {
         const source = String(vtt || "")
             .replace(/^\uFEFF/, "")
@@ -534,7 +462,6 @@ class DefaultExtension extends MProvider {
         return cues;
     }
 
-    // Gemini 응답에서 번역 배열 추출
     parseGeminiTranslations(responseText) {
         let raw = String(responseText || "").trim()
             .replace(/^```(?:json)?\s*/i, "")
@@ -565,9 +492,6 @@ class DefaultExtension extends MProvider {
         throw new Error("Gemini 응답에 번역 배열이 없습니다.");
     }
 
-    // 자막 텍스트 묶음 번역 (일시 오류/개수 불일치 시 최대 3회 시도)
-    // 묶음이 실패하면(줄 수 불일치, 번역 거부 등) 반으로 나눠 다시 요청해 정상인 줄은 살리고, 끝까지 실패하는 한 줄만 영어로 남긴다.
-    // 429(한도)와 키 오류는 나누지 않고 그대로 올려 보낸다. 나눠서 보내는 추가 요청은 한 번 열 때 st.extra 회까지만 쓴다.
     async translateWithSplit(batch, start, apiKey, cache, st, depth, url) {
         try {
             const out = await this.translateBatch(batch, apiKey, depth === 0 ? 3 : (batch.length === 1 ? 2 : 1));
@@ -580,7 +504,7 @@ class DefaultExtension extends MProvider {
             if (!e || !e.content || e.fatal || /HTTP 429|quota|rate.?limit/i.test(msg)) throw e;
             st.lastError = e;
             if (batch.length === 1) {
-                cache[start] = batch[0];   // 거부된 줄은 영어 그대로 두고 다시 요청하지 않는다
+                cache[start] = batch[0];
                 const r = _subRejected[url] || (_subRejected[url] = { n: 0, reason: "" });
                 r.n++;
                 r.reason = msg.replace(/^Gemini 번역 결과가 비어 있습니다: /, "").slice(0, 40);
@@ -596,7 +520,6 @@ class DefaultExtension extends MProvider {
         }
     }
 
-    // Gemini 응답에서 줄 번호(i)가 붙은 번역을 순서대로 꺼낸다. 빠진 줄은 빈 문자열로 둔다.
     parseIndexedTranslations(responseText, n) {
         const raw = String(responseText || "").trim()
             .replace(/^```(?:json)?\s*/i, "")
@@ -626,7 +549,6 @@ class DefaultExtension extends MProvider {
         return out;
     }
 
-    // 429 응답에서 하루 사용량 소진 여부와 재시도 대기 시간(초)을 읽는다.
     gemini429Info(body) {
         const info = { daily: false, retryAfter: 0 };
         try {
@@ -651,7 +573,6 @@ class DefaultExtension extends MProvider {
             items: { type: "OBJECT", properties: { i: { type: "INTEGER" }, t: { type: "STRING" } }, required: ["i", "t"] }
         };
         const thinking = /^gemini-2\.5/.test(GEMINI_MODEL) ? { thinkingBudget: 0 } : { thinkingLevel: "low" };
-        // 모델이 거부(HTTP 400)하면 더 단순한 설정으로 넘어가고, 받아 준 설정은 기억한다.
         const configs = [
             { responseMimeType: "application/json", responseSchema: schema, temperature: 0.3, thinkingConfig: thinking },
             { responseMimeType: "application/json", responseSchema: schema, temperature: 0.3 },
@@ -671,7 +592,6 @@ class DefaultExtension extends MProvider {
             if (attempt > 0) await sleep(1500 * attempt);
 
             try {
-                // Mangayomi가 객체 body를 직접 JSON으로 인코딩하므로 문자열로 바꾸지 않는다.
                 const body = {
                     systemInstruction: { parts: [{ text: GEMINI_SYSTEM_PROMPT }] },
                     contents: [{ role: "user", parts: [{ text: input }] }],
@@ -691,7 +611,6 @@ class DefaultExtension extends MProvider {
                         `Gemini API 오류 (HTTP ${status}) ${message}`.trim()
                     );
 
-                    // 키가 잘못된 경우가 아니면, 모델이 설정을 거부한 것으로 보고 더 단순한 설정으로 다시 시도
                     if (status === 400 && !/api key/i.test(message) && cfg < configs.length - 1) {
                         cfg++;
                         attempt--;
@@ -708,7 +627,7 @@ class DefaultExtension extends MProvider {
                             err.stopNow = true;
                             throw err;
                         }
-                        if (info.retryAfter > 25) {       // 오래 기다려야 하면 지금 재시도해도 소용없다
+                        if (info.retryAfter > 25) {
                             err.stopNow = true;
                             throw err;
                         }
@@ -717,7 +636,6 @@ class DefaultExtension extends MProvider {
                         continue;
                     }
 
-                    // 5xx는 재시도 / 나머지(키 오류 등)는 즉시 중단
                     if (status >= 500) {
                         lastError = err;
                         continue;
@@ -752,7 +670,6 @@ class DefaultExtension extends MProvider {
                 const translations = this.parseIndexedTranslations(resultText, texts.length);
                 const got = translations.filter(function (x) { return !!x; }).length;
 
-                // 빠진 줄이 있으면 자막이 비므로 재시도 (번역 거부 등으로 계속 실패하면 쪼개기가 처리)
                 if (got !== texts.length) {
                     lastError = new Error(
                         `번역 줄 수 불일치 (${got}/${texts.length})`
@@ -772,11 +689,6 @@ class DefaultExtension extends MProvider {
         throw lastError;
     }
 
-    // 전체 VTT 번역
-    // - 효과음·노래·화자·신음/비명 줄은 기본 제거하고, 같은 문장은 한 번만 번역하며 영문자가 없는 줄은 번역하지 않는다.
-    // - 앱 제한시간(약 40초) 안에서는 budgetMs 만큼만 기다리고, 남은 번역은 뒤에서 계속 진행한다.
-    //   (같은 영상을 다시 열면 이미 번역된 부분을 바로 사용)
-    // - 요청 한도(429)에 걸리면 번역을 멈추고 90초간 새 요청을 보내지 않는다.
     async translateSubtitleToVtt(subtitleUrl, apiKey, budgetMs, tcNameOverride) {
         const response = await this.client.get(
             subtitleUrl,
@@ -810,12 +722,11 @@ class DefaultExtension extends MProvider {
             COOL_MS = 90000;
         const budget = Math.max(3000, Number(budgetMs) || 20000);
 
-        // 고유 문장 목록 (효과음·노래 줄 기본 제거 및 반복 문장 중복 제거)
         const units = [], unitOf = {}, cueUnit = [], eff = [];
         for (let i = 0; i < cues.length; i++) {
             const tx = _dropCaptionLines(cues[i].text);
             eff.push(tx);
-            if (!tx) { cueUnit.push(-2); continue; }                       // 통째로 제거되는 줄
+            if (!tx) { cueUnit.push(-2); continue; }
             if (!/[A-Za-z]/.test(tx)) { cueUnit.push(-1); continue; }
             if (unitOf[tx] === undefined) { unitOf[tx] = units.length; units.push(tx); }
             cueUnit.push(unitOf[tx]);
@@ -824,7 +735,6 @@ class DefaultExtension extends MProvider {
 
         const cache = SUB_CACHE[subtitleUrl] || (SUB_CACHE[subtitleUrl] = {});
 
-        // 저장된 번역이 있으면 먼저 채워 넣는다 (모두 있으면 Gemini 요청 없이 바로 완성)
         const tcHash = _tcHash(originalVtt + "\n#drop1");
         const tcName = tcNameOverride || this.tcLabel();
         let tcFull = false;
@@ -835,7 +745,6 @@ class DefaultExtension extends MProvider {
             const d = arr.filter(function (x) { return !!x; }).length;
             if (d && d > (_srvSent[tcHash] || 0)) { _srvSent[tcHash] = d; _srvSave(this, srv, tcHash, tcName, units.length, arr); }
         };
-        // 서버에 같은 자막의 번역이 있으면 먼저 받아 온다 (없는 문장만 채움). 1분에 한 번만 물어본다.
         if (srv && !SUB_JOBS[subtitleUrl] && Date.now() - (_srvAsked[tcHash] || 0) > 60000) {
             _srvAsked[tcHash] = Date.now();
             const remote = await _srvLoad(this, srv, tcHash, units.length);
@@ -915,15 +824,12 @@ class DefaultExtension extends MProvider {
         tcPersist();
         _tcLastHit[subtitleUrl] = tcFull;
 
-        // 하나도 번역하지 못했으면 원인을 오류 자막으로 표시
         if (done === 0) {
             throw lastError || new Error("번역된 자막이 없습니다. 잠시 후 다시 시도하세요.");
         }
 
-        // 플레이어에 전달할 실제 WebVTT 문자열 생성
         let finalVtt = "WEBVTT\n\n";
 
-        // 일부만 번역된 경우에만 시작 직후 안내를 잠깐 표시
         if (done < units.length) {
             finalVtt += "00:00:00.500 --> 00:00:04.000\n";
             finalVtt += "[Gemini 번역 " + done + "/" + units.length + "문장 - 나머지는 영어, 뒤에서 계속 번역 중이니 잠시 후 다시 열면 완성]\n\n";
@@ -1140,22 +1046,18 @@ class DefaultExtension extends MProvider {
 
         const subtitles = [];
 
-        // 원본 영어 자막
         if (a) {
             subtitles.push({
                 file: a,
                 label: "English"
             });
 
-            // Gemini 번역 자막 (설정에서 끄면 요청하지 않음)
             const geminiOn = this.geminiEnabled();
             const apiKey = geminiOn ? this.getGeminiApiKey() : "";
 
-            // 앱 제한시간(약 40초) 안에 끝나도록, 영상 추출에 쓴 시간을 뺀 나머지를 번역 시간으로 사용
             const budgetMs = Math.max(4000, Math.min(22000, 35000 - (Date.now() - startedAt)));
 
             if (!geminiOn) {
-                // 번역 끔: 영어 자막만 표시
             } else if (apiKey) {
                 try {
                     const translatedVtt = await this.translateSubtitleToVtt(
@@ -1180,7 +1082,6 @@ class DefaultExtension extends MProvider {
                         .replace(/[\r\n]/g, " ")
                         .slice(0, 250);
 
-                    // 번역 오류를 플레이어 자막으로 확인할 수 있게 표시
                     const errorVtt =
                         "WEBVTT\n\n" +
                         "00:00:01.000 --> 00:00:08.000\n" +
@@ -1194,7 +1095,6 @@ class DefaultExtension extends MProvider {
                     });
                 }
             } else {
-                // 키를 못 읽은 이유를 함께 표시 (진단용)
                 const diag = this._keyLog ?
                     "\n" + String(this._keyLog).replace(/[\r\n]/g, " ").slice(0, 150) :
                     "";
@@ -1213,7 +1113,6 @@ class DefaultExtension extends MProvider {
             }
         }
 
-        // 다음 화 자막을 뒤에서 미리 번역 (설정에서 끄지 않은 경우만, 기다리지 않고 오류는 무시)
         try { this.prefetchNextGemini(curObj); } catch (err) { /* 미리 번역 실패는 재생에 영향 없음 */ }
 
         return [{
@@ -1225,9 +1124,6 @@ class DefaultExtension extends MProvider {
         }];
     }
 
-    // 다음 화(현재 + 1) 영어 자막을 미리 Gemini 로 번역해 둔다. (기본 켜짐)
-    //  - 현재 화 번역이 아직 돌고 있으면 끝난 뒤에 시작하고, 429 쉬는 중이면 하지 않는다.
-    //  - 번역은 기존 방식대로 뒤에서 이어지고, 완료되면 저장소에 남아 다음 화를 열 때 바로 쓰인다.
     prefetchNextGemini(curObj) {
         let pfOn = true;
         try { pfOn = _isPrefOn(this.getPreference(GEMINI_PREFETCH_KEY), true); } catch (e) { pfOn = true; }
@@ -1242,13 +1138,12 @@ class DefaultExtension extends MProvider {
         done[pfKey] = true;
         const self = this;
         (async function () {
-            // 현재 화 번역 작업이 끝나길 기다린다 (최대 5분, 2초마다 확인)
             for (let i = 0; i < 150 && Object.keys(SUB_JOBS).length; i++) await new Promise(function (r) { setTimeout(r, 2000); });
             if (Date.now() < GEMINI_COOL_UNTIL) { delete done[pfKey]; return; }
             const seriesHtml = await self.html(self.source.baseUrl + "/series/" + slug);
             const next = episodeObjects(rsc(seriesHtml), true)
                 .filter(function (x) { return x.titleSlug === slug && Number(x.ep) === ep + 1; })[0];
-            if (!next || !next.slug) return;      // 다음 화 없음
+            if (!next || !next.slug) return;
             const nslug = String(next.slug);
             const r = rsc(await self.html(self.source.baseUrl + "/hentai/" + nslug));
             const m = new RegExp('\\{"id":"[^"]+","slug":"' + nslug + '","title":').exec(r);
@@ -1261,7 +1156,6 @@ class DefaultExtension extends MProvider {
         })().catch(function () { delete done[pfKey]; });
     }
 
-    // 기존 nhplayer 영상 추출 및 Proof of Work
     async nhplayer(e) {
         const t = Date.now(),
             r = String(
