@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "4KHD",
-    lang: "ko",
     baseUrl: "https://www.4khd.com",
     version: "1.0.0",
   }
