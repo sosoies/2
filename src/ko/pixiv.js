@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "Pixiv",
-    lang: "ko",
     baseUrl: "https://www.pixiv.net",
     version: "1.0.0",
   }
