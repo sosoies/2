@@ -1,17 +1,11 @@
-const mangayomiSources = [{
-    "name": "Pixiv",
-    "lang": "ko",
-    "baseUrl": "https://www.pixiv.net",
-    "apiUrl": "",
-    "iconUrl": "https://www.pixiv.net/favicon.ico",
-    "typeSource": "single",
-    "itemType": 0,
-    "isNsfw": true,
-    "version": "0.1.8",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "pkgPath": "manga/src/ko/pixiv.js"
-}];
+const mangayomiSources = [
+  {
+    name: "Pixiv",
+    lang: "ko",
+    baseUrl: "https://www.pixiv.net",
+    version: "1.0.0",
+  }
+];
 
 const PX_BASE = "https://www.pixiv.net";
 const PX_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
