@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "MissKon",
-    lang: "ko",
     baseUrl: "https://misskon.com",
     version: "1.0.0",
   }
