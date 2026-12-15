@@ -1,18 +1,11 @@
 const mangayomiSources = [
-    {
-        name: "HentaiHaven",
-        lang: "ko",
-        baseUrl: "https://hentaihaven.xxx",
-        apiUrl: "",
-        iconUrl: "https://hentaihaven.xxx/favicon.ico",
-        typeSource: "single",
-        itemType: 1,
-        isNsfw: true,
-        version: "1.0.1",
-        dateFormat: "",
-        dateFormatLocale: "",
-        pkgName: "anime/src/en/hentaihaven.js"
-    }
+  {
+    name: "HentaiHaven",
+    lang: "ko",
+    baseUrl: "https://hentaihaven.xxx",
+    version: "1.0.0",
+    isNsfw: !0
+  }
 ];
 
 const USER_AGENT = "Mozilla/5.0 (Linux aarch64; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
