@@ -1,17 +1,12 @@
-const mangayomiSources = [{
-    "name": "Cinejoy",
-    "lang": "ko",
-    "baseUrl": "https://cinejoy.pk",
-    "apiUrl": "",
-    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://cinejoy.pk",
-    "typeSource": "single",
-    "itemType": 1,
-    "isNsfw": true,
-    "version": "1.0.0",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "pkgPath": "anime/src/ko/cinejoy.js"
-}];
+const mangayomiSources = [
+  {
+    name: "Cinejoy",
+    lang: "ko",
+    baseUrl: "https://cinejoy.pk",
+    version: "1.0.0",
+    isNsfw: !0
+  }
+];
 
 class DefaultExtension extends MProvider {
     constructor() {
