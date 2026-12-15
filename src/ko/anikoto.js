@@ -1,6 +1,6 @@
 const mangayomiSources = [
   {
-    name: "AniKoto (KR)",
+    name: "AniKoto",
     id: 1356478903,
     lang: "ko",
     baseUrl: "https://anikototv.to",
@@ -22,7 +22,7 @@ const mangayomiSources = [
     notes: "한국어 UI + 애니시아 · Jimaku · Gemini 한국어 자막",
   },
   {
-    name: "Anichi (KR)",
+    name: "Anichi",
     id: 878498227,
     lang: "ko",
     baseUrl: "https://anichi.to",
@@ -44,7 +44,7 @@ const mangayomiSources = [
     notes: "한국어 UI + 애니시아 · Jimaku · Gemini 한국어 자막",
   },
   {
-    name: "AnimeKai (KR)",
+    name: "AnimeKai",
     id: 232158531,
     lang: "ko",
     baseUrl: "https://animekaitv.to",
