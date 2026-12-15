@@ -1,26 +1,11 @@
 const mangayomiSources = [
   {
     name: "Miruro",
-    id: 617345893,
-    baseUrl: "https://www.miruro.to",
     lang: "ko",
-    typeSource: "single",
-    iconUrl: "https://www.google.com/s2/favicons?sz=256&domain=https://www.miruro.to",
-    dateFormat: "",
-    dateFormatLocale: "",
+    baseUrl: "https://www.miruro.to",
+    version: "1.0.0",
     isNsfw: false,
-    hasCloudflare: false,
-    sourceCodeUrl: "https://raw.githubusercontent.com/sosoies/2/main/src/ko/miruro.js",
-    apiUrl: "",
-    version: "6.11.0",
-    isManga: false,
-    itemType: 1,
-    isFullData: false,
-    appMinVerReq: "0.5.0",
-    additionalParams: "",
-    sourceCodeLanguage: 1,
     notes: "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
-    pkgPath: "anime/src/ko/miruro.js",
   },
 ];
 
