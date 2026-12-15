@@ -1,9 +1,9 @@
 const mangayomiSources = [
   {
     name: "ReAnime",
-    lang: "ko",
     baseUrl: "https://reanime.cz",
     version: "1.0.0",
+    notes: "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
   }
 ];
 
