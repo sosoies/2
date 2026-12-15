@@ -4,7 +4,7 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://cinejoy.pk",
     version: "1.0.0",
-    isNsfw: !0
+    isNsfw: false,
   }
 ];
 
