@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "AniKoto",
-    lang: "ko",
     baseUrl: "https://anikototv.to",
     version: "1.0.0",
   }
