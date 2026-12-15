@@ -4,7 +4,6 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://www.4khd.com",
     version: "1.0.0",
-    isNsfw: true
   }
 ];
 
