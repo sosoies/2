@@ -4,7 +4,6 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://hentai.tv",
     version: "1.0.0",
-    isNsfw: !0
   }
 ];
 
