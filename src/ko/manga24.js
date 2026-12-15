@@ -4,7 +4,6 @@ const mangayomiSources = [
     lang: "ko",
     baseUrl: "https://ko.manga24.net",
     version: "1.0.0",
-    isNsfw: !0
   }
 ];
 const M24_UA =
