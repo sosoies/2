@@ -1,15 +1,12 @@
-const mangayomiSources = [{
-    "name": "4KHD",
-    "lang": "ko",
-    "baseUrl": "https://www.4khd.com",
-    "apiUrl": "",
-    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://www.4khd.com",
-    "typeSource": "single",
-    "itemType": 0,
-    "version": "1.0.0",
-    "pkgPath": "manga/src/ko/fourkhd.js",
-    "isNsfw": true
-}];
+const mangayomiSources = [
+  {
+    name: "4KHD",
+    lang: "ko",
+    baseUrl: "https://www.4khd.com",
+    version: "1.0.0",
+    isNsfw: !0
+  }
+];
 
 class DefaultExtension extends MProvider {
     constructor() {
