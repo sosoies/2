@@ -1,29 +1,10 @@
 const mangayomiSources = [
   {
-    "name": "ReAnime",
-    "id": 631942785,
-    "baseUrl": "https://reanime.cz",
-    "lang": "en",
-    "typeSource": "single",
-    "iconUrl":
-      "https://www.google.com/s2/favicons?sz=256&domain=https://reanime.cz",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "isNsfw": false,
-    "hasCloudflare": false,
-    "sourceCodeUrl":
-      "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/reanime.js",
-    "apiUrl": "https://reanime.cz",
-    "version": "0.6.0",
-    "isManga": false,
-    "itemType": 1,
-    "isFullData": false,
-    "appMinVerReq": "0.5.0",
-    "additionalParams": "",
-    "sourceCodeLanguage": 1,
-    "notes": "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
-    "pkgPath": "anime/src/en/reanime.js",
-  },
+    name: "ReAnime",
+    lang: "ko",
+    baseUrl: "https://reanime.cz",
+    version: "1.0.0",
+  }
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
