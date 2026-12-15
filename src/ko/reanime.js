@@ -1,10 +1,29 @@
 const mangayomiSources = [
   {
-    name: "ReAnime",
-    baseUrl: "https://reanime.cz",
-    version: "1.0.0",
-    notes: "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
-  }
+    "name": "ReAnime",
+    "id": 631942785,
+    "baseUrl": "https://reanime.cz",
+    "lang": "en",
+    "typeSource": "single",
+    "iconUrl":
+      "https://www.google.com/s2/favicons?sz=256&domain=https://reanime.cz",
+    "dateFormat": "",
+    "dateFormatLocale": "",
+    "isNsfw": false,
+    "hasCloudflare": false,
+    "sourceCodeUrl":
+      "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/reanime.js",
+    "apiUrl": "https://reanime.cz",
+    "version": "0.6.4",
+    "isManga": false,
+    "itemType": 1,
+    "isFullData": false,
+    "appMinVerReq": "0.5.0",
+    "additionalParams": "",
+    "sourceCodeLanguage": 1,
+    "notes": "애니시아 한국어 자막 + Jimaku 자막 + Gemini 번역",
+    "pkgPath": "anime/src/en/reanime.js",
+  },
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -480,6 +499,8 @@ var DEFAULT_PLAYLIST_HOST = "http://localhost:8765";
 // Episodes whose file was already asked for ahead of time (anime|episode -> time), so opening
 // one episode after another does not repeat the work for the same next episode.
 var _prefetchedAt = {};
+// 조각(EDL) 재생이 안 되는 서버로 확인되면 이 시각까지 다시 시도하지 않는다 (매번 약 1초 절약)
+var _edlSkipUntil = 0;
 var PREFETCH_MEMO_MS = 20 * 60 * 1000;
 
 var GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -2657,6 +2678,33 @@ function _dropCaptionLinesJa(text) {
   return out.join("\n");
 }
 
+// ── 한국어 자막 싱크 보정 ─────────────────────────────────────────────────────
+// 애니시아 자막이 다른 영상(릴리스) 기준이라 일정하게 밀려 있으면, 사이트 영어 자막과 대사 시작 시각을 비교해 맞춘다.
+// 영어 자막과 비교할 수 없거나(대사 수 부족 등) 시간이 일정하게 밀린 게 아니면 그대로 둔다.
+var _syncCache = {};   // "id|화" -> 보정 초 (null: 보정 안 함)
+function _shiftVtt(ext, vtt, off) {
+  const cues = ext.parseVtt(vtt).map(function (c) {
+    const p = String(c.timing).split("-->");
+    const a = _tmSec(p[0]), b = _tmSec(p[1]);
+    return a == null || b == null ? c : { timing: _fmtSec(a + off) + " --> " + _fmtSec(b + off), text: c.text };
+  });
+  return _renderVtt(cues);
+}
+function _assSec(t) { const m = /^(\d+):(\d{2}):(\d{2})[.](\d{1,2})$/.exec(String(t).trim()); return m ? (+m[1] * 3600 + +m[2] * 60 + +m[3] + +String(m[4]).padEnd(2, "0") / 100) : null; }
+function _assFmt(sec) {
+  let cs = Math.max(0, Math.round(sec * 100));
+  const h = Math.floor(cs / 360000); cs -= h * 360000;
+  const m = Math.floor(cs / 6000); cs -= m * 6000;
+  const x = Math.floor(cs / 100); cs -= x * 100;
+  return h + ":" + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0") + "." + String(cs).padStart(2, "0");
+}
+function _shiftAss(text, off) {
+  return String(text).replace(/^(\s*Dialogue\s*:\s*[^,]*,)([^,]+),([^,]+),/gm, function (all, head, a, b) {
+    const x = _assSec(a), y = _assSec(b);
+    return x == null || y == null ? all : head + _assFmt(x + off) + "," + _assFmt(y + off) + ",";
+  });
+}
+
 class DefaultExtension extends MProvider {
   constructor() {
     super();
@@ -3025,6 +3073,35 @@ class DefaultExtension extends MProvider {
     return [{ subtitles: this.parseSubtitles(page.body), headers: this.cdnHeaders }];
   }
 
+  // 애니시아 자막을 사이트 영어 자막 시간에 맞춘다 (일정하게 밀린 경우만). 결과는 화마다 기억한다.
+  async syncKorean(akey, track, ass, streams) {
+    const same = { track: track, ass: ass };
+    let off = _syncCache[akey];
+    if (off === undefined) {
+      off = null;
+      try {
+        let eng = null, hdr = null;
+        for (const st of streams) { eng = this.pickEnglishSubtitle(st.subtitles || []); if (eng) { hdr = st.headers; break; } }
+        if (eng) {
+          const r = await this.client.get(eng.file, hdr || this.cdnHeaders);
+          if (r && r.statusCode >= 200 && r.statusCode < 300) {
+            const en = this.parseVtt(String(r.body || "").replace(/^\uFEFF/, ""));
+            off = _jimakuAlign(this.parseVtt(track.file), en);   // null: 같은 영상으로 확인 못 함, 0: 이미 맞음
+          }
+        }
+      } catch (e) { off = null; }
+      _syncCache[akey] = off;
+      const keys = Object.keys(_syncCache);
+      if (keys.length > 40) delete _syncCache[keys[0]];
+    }
+    if (!off) return same;
+    const tag = " · 싱크 " + (off > 0 ? "+" : "") + off.toFixed(1) + "초";
+    return {
+      track: { file: _shiftVtt(this, track.file, off), label: track.label + tag },
+      ass: ass ? { file: _shiftAss(ass.file, off), label: ass.label + tag } : ass,
+    };
+  }
+
   // 영상 목록에 한국어 자막을 붙인다. 우선순위: 애니시아 > 사이트 한국어 > Gemini 번역(Jimaku 일본어 또는 영어)
   async getVideoList(url) {
     const mode = this.anissiaMode();
@@ -3044,8 +3121,14 @@ class DefaultExtension extends MProvider {
       const waitMs = Math.max(300, Math.min(10000, 28000 - (Date.now() - t0)));
       try { found = await Promise.race([anTask, _sleep(waitMs).then(function () { return null; })]); } catch (e) { found = null; }
     }
-    const anissiaTrack = found && found.track ? found.track : null;
-    const assTrack = found && found.assTrack ? found.assTrack : null;   // ASS 원본 트랙
+    let anissiaTrack = found && found.track ? found.track : null;
+    let assTrack = found && found.assTrack ? found.assTrack : null;   // ASS 원본 트랙
+    if (anissiaTrack) {
+      try {
+        const fixed = await _withTimeout(this.syncKorean(akey, anissiaTrack, assTrack, streams), Math.max(1500, Math.min(6000, 32000 - (Date.now() - t0))));
+        anissiaTrack = fixed.track; assTrack = fixed.ass;
+      } catch (e) { /* 보정 실패는 원본 자막 그대로 */ }
+    }
     const debugTracks = mode === "on" && found && !anissiaTrack ? [this.anissiaDebugTrack(found.log)] : [];
     const apiKey = this.geminiEnabled() ? this.getGeminiApiKey() : "";
     // 앱 제한시간(약 40초) 안에 끝나도록, 지금까지 쓴 시간을 뺀 나머지를 번역 시간으로 사용
@@ -3697,30 +3780,23 @@ class DefaultExtension extends MProvider {
   // labels it ("HD-1", "HD-2").
   async getVideoListDirect(embeds, audioPref) {
     this._segKey = null;
-    const settled = await Promise.all(embeds.map(async (emb) => {
-      try {
-        return { emb: emb, r: await this.resolveEmbed(emb.link, audioPref) };
-      } catch (e) {
-        return { emb: emb, r: null };
-      }
-    }));
     const streams = [];
-    settled.forEach(({ emb, r }) => {
-      if (!r || !r.variants || r.variants.length === 0) return;
+    for (const emb of embeds) {
+      let r = null;
+      try { r = await this.resolveEmbed(emb.link, audioPref); } catch (e) { r = null; }
+      if (!r || !r.variants || r.variants.length === 0) continue;
       r.variants.forEach((vrt) => {
         streams.push({
           url: vrt.url,
           originalUrl: vrt.originalUrl || vrt.url,
           quality: emb.label,
-          // The player fetches the segments itself, so it needs the same
-          // browser-shaped header set the CDN demands (see cdnHeaders). The direct
-          // file only wants a Referer (see directVariants).
           headers: vrt.headers || this.cdnHeaders,
           subtitles: r.subtitles,
           audios: vrt.audios || [],
         });
       });
-    });
+      break;   // 같은 영상의 다른 경로이므로 하나가 되면 나머지는 풀지 않는다 (실패할 때만 다음 서버)
+    }
     return streams;
   }
 
@@ -3754,7 +3830,10 @@ class DefaultExtension extends MProvider {
     // longest part of opening an episode, so the clock should start as early as possible.
     const kick = this.kickBuild(html, masterUrl);
     let variants = [];
-    try { variants = await this.buildVariants(masterUrl, pk, audioPref); } catch (e3) { variants = []; }
+    if (Date.now() >= _edlSkipUntil) {
+      try { variants = await this.buildVariants(masterUrl, pk, audioPref); } catch (e3) { variants = []; }
+      if (variants.length === 0) _edlSkipUntil = Date.now() + 30 * 60 * 1000;
+    }
     // The CDN moved its segments to a host that serves them only AES-encrypted (no raw .ts),
     // which an EDL cannot play (see rawSegmentServed). The direct file needs no segments.
     if (variants.length === 0) variants = await this.directVariants(await kick);
@@ -3885,10 +3964,12 @@ class DefaultExtension extends MProvider {
     // audio is separate, so the file would have no sound, and it needs the helper running.
     const addr = (t) => host + "/reanime/media.m3u8?d=" + this.b64url(JSON.stringify(t));
     const tracks = done.slice(1).filter((t) => t).map((t) => ({
-      file: addr(t.track),
+      file: addr(t.track) + "&a=1",   // 소리 조각은 도우미가 Referer 를 붙여 대신 받는다
       label: t.job.meta.name || t.job.meta.lang || "오디오",
       dub: this.isDubTrack(t.job.meta),
     }));
+    // 소리 트랙이 따로 있는데 하나도 쓸 수 없으면 소리 없는 영상이 되므로, 직접 파일로 넘어가게 한다.
+    if (parsed && parsed.audios.length > 0 && tracks.length === 0) throw new Error("audio playlists not describable");
     const wantDub = audioPref === "dub" || audioPref === "dub_sub";
     const ordered = tracks.filter((t) => t.dub === wantDub).concat(tracks.filter((t) => t.dub !== wantDub));
     const u = addr(video.track);
@@ -4023,13 +4104,15 @@ class DefaultExtension extends MProvider {
       // The episodes after this one are prepared alongside (see prefetchNext) and their builds
       // started once this one is done. While this episode itself builds that is idle time; when
       // it was already built the preparation overlaps the rest of opening it.
-      let prefetch = null;
+      // 이번 화를 기다리는 중이면 그 틈에 바로 시작하고, 이미 준비된 화면 영상을 연 뒤에 뒤에서 한다.
+      let prefetch = null, later = null;
       if (this._whileBuilding) {
         const run = this._whileBuilding;
         this._whileBuilding = null;
-        prefetch = (async () => { try { return await run(); } catch (e) { return []; } })();
+        const go = async () => { try { return await run(); } catch (e) { return []; } };
+        if (building) prefetch = go(); else later = go;
       }
-      return { dl: dl, headers: headers, building: building, prefetch: prefetch };
+      return { dl: dl, headers: headers, building: building, prefetch: prefetch, later: later };
     } catch (e) { return null; }
   }
 
@@ -4053,10 +4136,15 @@ class DefaultExtension extends MProvider {
     // Now that this build is out of the way, start the next episodes' (prepared while waiting).
     // Held back until here so the host is not building them at the same time as this one,
     // which slowed this one by ~5 s when tried.
-    if (kick.prefetch) {
-      let queued = [];
-      try { queued = (await kick.prefetch) || []; } catch (e) {}
-      await Promise.all(queued.map((q) => this.isBuilding(q.dl, q.headers)));
+    // 기다리지 않고 뒤에서 처리한다 (영상 열기가 먼저).
+    const pf = kick.prefetch ? (() => kick.prefetch) : kick.later;
+    if (pf) {
+      (async () => {
+        try {
+          const queued = (await pf()) || [];
+          await Promise.all(queued.map((q) => this.isBuilding(q.dl, q.headers)));
+        } catch (e) { /* 미리 준비 실패는 재생에 영향 없음 */ }
+      })();
     }
     // originalUrl is what the app plays first and what the downloader checks for a file
     // extension. It must open, so it is the same link; the extra query parameter (ignored by
