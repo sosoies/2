@@ -1,11 +1,10 @@
 const mangayomiSources = [
   {
-    id: 1467021839,
+    id: 97642758,
     name: "Hitomi",
     lang: "ko",
     baseUrl: "https://hitomi.la",
     version: "1.0.0",
-    isNsfw: !0
   }
 ];
 
