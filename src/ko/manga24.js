@@ -1,23 +1,12 @@
 const mangayomiSources = [
   {
-    id: 363882887,
-    name: "망가24",
+    name: "manga24",
     lang: "ko",
     baseUrl: "https://ko.manga24.net",
-    apiUrl: "",
-    iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/manga24.png",
-    typeSource: "single",
-    itemType: 0,
-    isManga: true,
-    isNsfw: true,
-    hasCloudflare: false,
     version: "1.0.0",
-    dateFormat: "",
-    dateFormatLocale: "",
-    pkgPath: "javascript/manga/manga24.js",
-  },
+    isNsfw: !0
+  }
 ];
-
 const M24_UA =
   "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
