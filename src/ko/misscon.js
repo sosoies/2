@@ -1,17 +1,11 @@
-const mangayomiSources = [{
-    "name": "MissKon",
-    "lang": "ko",
-    "baseUrl": "https://misskon.com",
-    "apiUrl": "",
-    "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://misskon.com",
-    "typeSource": "single",
-    "itemType": 0,
-    "isNsfw": true,
-    "version": "1.0.0",
-    "dateFormat": "",
-    "dateFormatLocale": "",
-    "pkgPath": "manga/src/ko/misskon.js"
-}];
+const mangayomiSources = [
+  {
+    name: "MissKon",
+    lang: "ko",
+    baseUrl: "https://misskon.com",
+    version: "1.0.0",
+  }
+];
 
 class DefaultExtension extends MProvider {
     constructor() {
