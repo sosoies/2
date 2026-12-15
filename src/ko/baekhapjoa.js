@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "백합조아",
-    lang: "ko",
     baseUrl: "https://123zxcv52.tistory.com",
     version: "1.0.0",
   }
