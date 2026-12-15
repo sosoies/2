@@ -1,7 +1,6 @@
 const mangayomiSources = [
   {
     name: "HentaiHaven",
-    lang: "ko",
     baseUrl: "https://hentaihaven.xxx",
     version: "1.0.0",
   }
