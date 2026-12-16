@@ -14,7 +14,7 @@ const mangayomiSources = [
     "sourceCodeUrl":
       "https://raw.githubusercontent.com/Mallyd11/mangayomi-anime-extensions/refs/heads/main/javascript/anime/src/en/reanime.js",
     "apiUrl": "https://reanime.cz",
-    "version": "0.6.4",
+    "version": "0.6.5",
     "isManga": false,
     "itemType": 1,
     "isFullData": false,
@@ -3102,6 +3102,15 @@ class DefaultExtension extends MProvider {
     };
   }
 
+  // 자막을 기다리는 최대 시간. 못 기다린 작업은 뒤에서 계속되어 다시 열면 완성본(또는 더 많이 번역된 자막)을 쓴다.
+  waitSetting() {
+    let v = "fast";
+    try { v = this.getPreference("reanime_sub_wait") || "fast"; } catch (e) { v = "fast"; }
+    if (v === "full") return { anissia: 10000, jimaku: 12000, gemini: GEMINI_BUDGET_MS };
+    if (v === "normal") return { anissia: 6000, jimaku: 6000, gemini: 12000 };
+    return { anissia: 4000, jimaku: 3000, gemini: 5000 };
+  }
+
   // 영상 목록에 한국어 자막을 붙인다. 우선순위: 애니시아 > 사이트 한국어 > Gemini 번역(Jimaku 일본어 또는 영어)
   async getVideoList(url) {
     const mode = this.anissiaMode();
@@ -3118,7 +3127,7 @@ class DefaultExtension extends MProvider {
     // Mangayomi는 40초 안에 응답이 없으면 재생 실패로 처리하므로 남은 시간만큼만(최대 10초) 기다린다.
     let found = null;
     if (anTask) {
-      const waitMs = Math.max(300, Math.min(10000, 28000 - (Date.now() - t0)));
+      const waitMs = Math.max(300, Math.min(this.waitSetting().anissia, 28000 - (Date.now() - t0)));
       try { found = await Promise.race([anTask, _sleep(waitMs).then(function () { return null; })]); } catch (e) { found = null; }
     }
     let anissiaTrack = found && found.track ? found.track : null;
@@ -3132,7 +3141,7 @@ class DefaultExtension extends MProvider {
     const debugTracks = mode === "on" && found && !anissiaTrack ? [this.anissiaDebugTrack(found.log)] : [];
     const apiKey = this.geminiEnabled() ? this.getGeminiApiKey() : "";
     // 앱 제한시간(약 40초) 안에 끝나도록, 지금까지 쓴 시간을 뺀 나머지를 번역 시간으로 사용
-    const geminiBudget = Math.max(4000, Math.min(GEMINI_BUDGET_MS, 35000 - (Date.now() - t0)));
+    const geminiBudget = Math.max(3000, Math.min(this.waitSetting().gemini, 35000 - (Date.now() - t0)));
 
     const byUrl = {};
     const out = [];
@@ -3162,7 +3171,7 @@ class DefaultExtension extends MProvider {
       if (apiKey) {
         if (!jimDone) {
           jimDone = true;
-          try { jimVal = await _withTimeout(this.jimakuFor(akey, eng ? eng.file : ""), Math.max(2000, Math.min(12000, 30000 - (Date.now() - t0)))); } catch (e) { jimVal = null; }
+          try { jimVal = await _withTimeout(this.jimakuFor(akey, eng ? eng.file : ""), Math.max(1500, Math.min(this.waitSetting().jimaku, 30000 - (Date.now() - t0)))); } catch (e) { jimVal = null; }
         }
         jim = jimVal;
       }
@@ -3171,7 +3180,7 @@ class DefaultExtension extends MProvider {
         continue;
       }
       const srcKey = jim ? jim.key : eng.file;
-      if (!byUrl[srcKey]) byUrl[srcKey] = this.buildKoreanTrack(srcKey, apiKey, Math.max(4000, Math.min(GEMINI_BUDGET_MS, 35000 - (Date.now() - t0))), jim);
+      if (!byUrl[srcKey]) byUrl[srcKey] = this.buildKoreanTrack(srcKey, apiKey, Math.max(3000, Math.min(this.waitSetting().gemini, 35000 - (Date.now() - t0))), jim);
       pending.push({ idx: out.length, srcKey: srcKey, st: st, subs: subs });
       out.push(null);
     }
@@ -4731,6 +4740,16 @@ class DefaultExtension extends MProvider {
           value: "",
           dialogTitle: "Gemini API Key",
           dialogMessage: "Gemini API Key를 입력하세요.",
+        },
+      },
+      {
+        key: "reanime_sub_wait",
+        listPreference: {
+          title: "자막 기다리는 시간",
+          summary: "영상을 열 때 자막 검색·번역을 기다리는 최대 시간입니다. 짧게 하면 영상이 빨리 열리고, 못 기다린 자막은 뒤에서 계속 진행되어 다시 열면 반영됩니다. (번역이 덜 끝났으면 일부만 한국어로 나옵니다)",
+          valueIndex: 0,
+          entries: ["빠르게 (영상 우선)", "보통", "충분히 (자막 우선, 느림)"],
+          entryValues: ["fast", "normal", "full"],
         },
       },
       {
