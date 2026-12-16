@@ -3973,37 +3973,23 @@ class DefaultExtension extends MProvider {
     // audio is separate, so the file would have no sound, and it needs the helper running.
     const addr = (t) => host + "/reanime/media.m3u8?d=" + this.b64url(JSON.stringify(t));
     const tracks = done.slice(1).filter((t) => t).map((t) => ({
-      track: t.track,
-      d: this.b64url(JSON.stringify(t.track)),   // 소리 조각은 도우미가 Referer 를 붙여 대신 받는다 (master.m3u8 안에서 a=1 로 연결)
+      file: addr(t.track) + "&a=1",   // 소리 조각은 도우미가 Referer 를 붙여 대신 받는다
       label: t.job.meta.name || t.job.meta.lang || "오디오",
-      lang: t.job.meta.lang || "",
       dub: this.isDubTrack(t.job.meta),
     }));
     // 소리 트랙이 따로 있는데 하나도 쓸 수 없으면 소리 없는 영상이 되므로, 직접 파일로 넘어가게 한다.
     if (parsed && parsed.audios.length > 0 && tracks.length === 0) throw new Error("audio playlists not describable");
     const wantDub = audioPref === "dub" || audioPref === "dub_sub";
     const ordered = tracks.filter((t) => t.dub === wantDub).concat(tracks.filter((t) => t.dub !== wantDub));
-    // 영상과 소리를 하나의 master 재생목록으로 묶어 넘긴다. 소리를 audios 로 따로 붙이면 플레이어가
-    // 영상을 열고 1초쯤 뒤에 소리를 붙이면서 재생이 처음부터 다시 시작된다.
-    // 소리가 따로 없는 영상(평평한 재생목록)은 예전처럼 영상 재생목록 하나만 넘긴다.
-    const u = ordered.length === 0
-      ? addr(video.track)
-      : host + "/reanime/master.m3u8?v=" + this.b64url(JSON.stringify(video.track)) +
-        ordered.map((t) => "&a=" + t.d + "&n=" + encodeURIComponent(t.label) + "&l=" + encodeURIComponent(t.lang)).join("");
-    // 플레이어는 4096자가 넘는 주소를 잘라 버리고, 앱의 프록시는 이 주소를 통째로 base64 로 감싸므로
-    // master 주소는 약 3000자 아래여야 한다. 넘으면 master 로 묶지 못하고 예전 방식(소리를 따로 붙임)으로 넘긴다.
-    if (ordered.length > 0 && u.length > 2800) {
-      const vu = addr(video.track);
-      return [{ url: vu, originalUrl: vu, headers: headers, audios: ordered.map((t) => ({ file: addr(t.track) + "&a=1", label: t.label })) }];
-    }
-    return [{ url: u, originalUrl: u, headers: headers, audios: [] }];
+    const u = addr(video.track);
+    return [{ url: u, originalUrl: u, headers: headers, audios: ordered.map((t) => ({ file: t.file, label: t.label })) }];
   }
 
   // One request for the first segment (a single byte of it): the CDN answers from here, with
   // just the Referer the player will send, before the player is pointed at it.
   async cdnServes(track) {
     try {
-      const url = track.p + "0" + (track.m || "") + "." + this.EXT_BY_LETTER[track.e.charAt(0)];
+      const url = track.p + "0" + track.m + "." + this.EXT_BY_LETTER[track.e.charAt(0)];
       const res = await this.client.get(url, { "Referer": EMBED_HOST + "/", "Range": "bytes=0-0" });
       return res.statusCode === 200 || res.statusCode === 206;
     } catch (e) { return false; }
@@ -4036,7 +4022,7 @@ class DefaultExtension extends MProvider {
     const letters = {};
     const table = this.EXT_BY_LETTER;
     Object.keys(table).forEach((l) => { letters[table[l]] = l; });
-    let prefix = null, mid = null, e = "", runs = [], all = [], last = null, dur = 0, n = 0;
+    let prefix = null, mid = null, e = "", runs = [], last = null, dur = 0, n = 0;
     const lines = text.split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -4048,29 +4034,13 @@ class DefaultExtension extends MProvider {
       else if (m[1] !== prefix || m[3] !== mid) return null;
       e += letters[m[4]];
       const us = Math.round(dur * 1e6);
-      all.push(us);
       if (last && last.us === us) { last.n++; } else { last = { us: us, n: 1 }; runs.push(last); }
       dur = 0;
       n++;
     }
     if (n === 0 || !/^https:\/\//.test(prefix)) return null;
-    // 주소에 실려 가는 값이라 최대한 짧게 쓴다 (플레이어가 4096자 넘는 주소를 잘라 버린다):
-    // 확장자 글자(e)와 길이 번호(x)는 같은 글자가 이어지면 "글자+개수" 로 줄이고,
-    // 길이는 서로 다른 값만 표(u)에 한 번씩 적고 조각마다 번호만 적는다. 값이 52가지를 넘으면 예전 방식(d).
-    const rle = (str) => str.replace(/(.)\1+/g, (mm, c) => c + mm.length);
-    const out = { p: prefix, e: rle(e) };
-    if (k) out.k = k;
-    if (mid) out.m = mid;
+    const out = { k: k, p: prefix, m: mid, e: e, d: runs.map((r) => r.us.toString(36) + (r.n > 1 ? "*" + r.n : "")).join(",") };
     if (iv) out.i = iv;
-    const uniq = [], index = {};
-    all.forEach((v) => { if (!(v in index)) { index[v] = uniq.length; uniq.push(v); } });
-    if (uniq.length <= 52) {
-      const letter = (i) => String.fromCharCode(i < 26 ? 97 + i : 65 + i - 26);
-      out.u = uniq.map((v) => v.toString(36)).join(",");
-      out.x = rle(all.map((v) => letter(index[v])).join(""));
-    } else {
-      out.d = runs.map((r) => r.us.toString(36) + (r.n > 1 ? "*" + r.n : "")).join(",");
-    }
     return JSON.stringify(out).length > 7000 ? null : out;
   }
 
