@@ -3972,18 +3972,24 @@ class DefaultExtension extends MProvider {
     // app's downloader accept an entry, and this stream cannot be downloaded properly - its
     // audio is separate, so the file would have no sound, and it needs the helper running.
     const addr = (t) => host + "/reanime/media.m3u8?d=" + this.b64url(JSON.stringify(t));
-const tracks = done.slice(1).filter((t) => t).map((t) => ({
-  d: this.b64url(JSON.stringify(t.track)),
-  label: t.job.meta.name || t.job.meta.lang || "오디오",
-  dub: this.isDubTrack(t.job.meta),
-}));
-if (parsed && parsed.audios.length > 0 && tracks.length === 0) throw new Error("audio playlists not describable");
-const wantDub = audioPref === "dub" || audioPref === "dub_sub";
-const ordered = tracks.filter((t) => t.dub === wantDub).concat(tracks.filter((t) => t.dub !== wantDub));
-// 영상+소리를 하나의 마스터 재생목록으로 묶어 넘긴다 (소리를 따로 붙이면 재생이 처음부터 다시 시작됨)
-const m = host + "/reanime/master.m3u8?v=" + this.b64url(JSON.stringify(video.track)) +
-  ordered.map((t) => "&a=" + t.d + "&n=" + encodeURIComponent(t.label)).join("");
-return [{ url: m, originalUrl: m, headers: headers, audios: [] }];
+    const tracks = done.slice(1).filter((t) => t).map((t) => ({
+      d: this.b64url(JSON.stringify(t.track)),   // 소리 조각은 도우미가 Referer 를 붙여 대신 받는다 (master.m3u8 안에서 a=1 로 연결)
+      label: t.job.meta.name || t.job.meta.lang || "오디오",
+      dub: this.isDubTrack(t.job.meta),
+    }));
+    // 소리 트랙이 따로 있는데 하나도 쓸 수 없으면 소리 없는 영상이 되므로, 직접 파일로 넘어가게 한다.
+    if (parsed && parsed.audios.length > 0 && tracks.length === 0) throw new Error("audio playlists not describable");
+    const wantDub = audioPref === "dub" || audioPref === "dub_sub";
+    const ordered = tracks.filter((t) => t.dub === wantDub).concat(tracks.filter((t) => t.dub !== wantDub));
+    // 영상과 소리를 하나의 master 재생목록으로 묶어 넘긴다. 소리를 audios 로 따로 붙이면 플레이어가
+    // 영상을 열고 1초쯤 뒤에 소리를 붙이면서 재생이 처음부터 다시 시작된다.
+    // 소리가 따로 없는 영상(평평한 재생목록)은 예전처럼 영상 재생목록 하나만 넘긴다.
+    const u = ordered.length === 0
+      ? addr(video.track)
+      : host + "/reanime/master.m3u8?v=" + this.b64url(JSON.stringify(video.track)) +
+        ordered.map((t) => "&a=" + t.d + "&n=" + encodeURIComponent(t.label)).join("");
+    return [{ url: u, originalUrl: u, headers: headers, audios: [] }];
+  }
 
   // One request for the first segment (a single byte of it): the CDN answers from here, with
   // just the Referer the player will send, before the player is pointed at it.
