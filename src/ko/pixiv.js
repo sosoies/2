@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.0.0",
+    version: "1.0.1",
   }
 ];
 
@@ -143,11 +143,23 @@ class DefaultExtension extends MProvider {
         return [];
     }
 
-    _toMangas(list, seen) {
+    _norm(v) {
+        const s = this._str(v);
+        try {
+            return s.normalize("NFKC").toLowerCase();
+        } catch (e) {
+            return s.toLowerCase();
+        }
+    }
+
+    _toMangas(list, seen, query) {
+        const nq = query ? this._norm(query) : "";
         const out = [];
         for (const q of list) {
             if (!q || q.is_ad_container || !q.id) continue;
-            const s = q.series;
+            let s = q.series;
+            // 회차 제목만 검색어와 일치하면 시리즈로 묶지 않고 해당 작품을 그대로 보여 줌
+            if (s && nq && this._norm(q.title).indexOf(nq) >= 0 && this._norm(s.title).indexOf(nq) < 0) s = null;
             if (s && s.id) {
                 const sid = String(s.id);
                 if (seen.has("s" + sid)) continue;
@@ -433,7 +445,8 @@ class DefaultExtension extends MProvider {
     }
 
     async search(query, page, filters) {
-        const q = (query || "").trim();
+        // 일본어 전각 공백(U+3000)도 일반 공백으로 처리
+        const q = String(query || "").replace(/\s+/g, " ").trim();
 
         const deep = await this._deepLink(q);
         if (deep) return { list: [deep], hasNextPage: false };
@@ -446,60 +459,76 @@ class DefaultExtension extends MProvider {
             st.seen = new Set();
             st.next = page;
             st.userIds = null;
+            st.userPage = 1;
         }
 
         if (f.special) {
             return await this._handleSpecialMode(f, page, st.seen);
         }
 
-        if (!q && f.users) return await this._searchUserWorks(f.users, f, page, st);
+        if (f.users) return await this._searchUserWorks(f.users, q, f, st);
 
-        const word = [q, f.tags].filter((x) => x).join(" ") || "??";
+        const tagWords = f.tags.split(" ").filter((x) => x);
+        const word = q || f.tags || "漫画";
 
-        const preds = [];
-        if (f.tags) {
-            const words = f.tags.split(" ").filter((x) => x);
-            if (f.sMode === "s_tag") {
-                const re = new RegExp(words.map((w) => this._escapeRegex(w)).join("|"), "i");
-                preds.push((d) => (d.tags || []).some((t) => re.test(t)));
-            } else if (f.sMode === "s_tag_full") {
-                preds.push((d) => words.every((w) => (d.tags || []).indexOf(w) >= 0));
-            }
-        }
-        if (f.users) {
-            const words = f.users.split(" ").filter((x) => x);
-            const re = new RegExp(words.map((w) => this._escapeRegex(w)).join("|"), "i");
-            preds.push((d) => d.author_details && re.test(this._str(d.author_details.user_name)));
-        }
+        // 검색어가 있으면 제목·설명문과 태그를 함께 검색
+        let modes;
+        if (f.sMode !== "auto") modes = [q ? f.sMode : (f.sMode || "s_tag")];
+        else modes = q ? ["s_tc", "s_tag"] : ["s_tag"];
+
+        // 검색어와 태그 칸을 같이 쓰면 태그는 결과에서 걸러냄
+        const filterTags = Boolean(q && tagWords.length);
 
         let list = [];
         let hasNext = true;
         let tries = 0;
-        const maxTries = preds.length ? 6 : 1;
-        while (!list.length && hasNext && tries < maxTries) {
-            const p = preds.length ? st.next : page;
-            const body = await this._json(this._url("/touch/ajax/search/illusts", {
-                word: word,
-                s_mode: f.sMode,
-                type: f.type,
-                order: f.order,
-                mode: f.mode,
-                ai_type: f.aiType,
-                ecd: f.before,
-                scd: f.after,
-                p: p,
-            }), this._headers(false), "검색");
-            const raw = this._pickList(body).filter((d) => d && d.id && !d.is_ad_container);
+        while (!list.length && hasNext && tries < (filterTags ? 6 : 3)) {
+            const p = st.next;
+            const results = [];
+            let lastErr = null;
+            for (const sMode of modes) {
+                try {
+                    const body = await this._json(this._url("/touch/ajax/search/illusts", {
+                        word: word,
+                        s_mode: sMode,
+                        type: f.type,
+                        order: f.order,
+                        mode: f.mode,
+                        ai_type: f.aiType,
+                        ecd: f.before,
+                        scd: f.after,
+                        p: p,
+                    }), this._headers(false), "검색");
+                    results.push(this._pickList(body).filter((d) => d && d.id && !d.is_ad_container));
+                } catch (e) {
+                    lastErr = e;
+                }
+            }
+            if (!results.length) throw lastErr;
+
+            // 두 검색 결과를 번갈아 섞음 (중복은 _toMangas에서 제거)
+            const raw = [];
+            const longest = Math.max.apply(null, results.map((r) => r.length));
+            for (let i = 0; i < longest; i++) {
+                for (const r of results) if (r[i]) raw.push(r[i]);
+            }
             if (!raw.length) {
                 hasNext = false;
                 break;
             }
             st.next = p + 1;
-            const kept = preds.length ? raw.filter((d) => preds.every((fn) => fn(d))) : raw;
-            list = this._toMangas(kept, st.seen);
+            const kept = filterTags ? raw.filter((d) => this._matchTags(d, tagWords, f.sMode)) : raw;
+            list = this._toMangas(kept, st.seen, q);
             tries++;
         }
         return { list: list, hasNextPage: hasNext };
+    }
+
+    _matchTags(d, words, sMode) {
+        const tags = (d.tags || []).map((t) => this._norm(t));
+        const wanted = words.map((w) => this._norm(w));
+        if (sMode === "s_tag_full") return wanted.every((w) => tags.indexOf(w) >= 0);
+        return wanted.some((w) => tags.some((t) => t.indexOf(w) >= 0));
     }
 
     async _handleSpecialMode(f, page, seen) {
@@ -581,9 +610,9 @@ class DefaultExtension extends MProvider {
             special: sel(F.SPECIAL, ""),
             type: sel(F.TYPE, ""),
             tags: txt(F.TAGS),
-            sMode: sel(F.TAGMODE, "s_tag"),
+            sMode: sel(F.TAGMODE, "auto"),
             users: txt(F.USERS),
-            mode: sel(F.RATING, "r18"),
+            mode: sel(F.RATING, "all"),
             aiType: sel(F.AI, ""),
             order: sel(F.SORT, "date_d"),
             before: txt(F.BEFORE),
@@ -632,10 +661,11 @@ class DefaultExtension extends MProvider {
     }
 
     async _findUserIds(nick) {
-        if (/^\d+$/.test(nick)) return [nick];
+        const direct = nick.match(/^(?:user:)?\s*(\d+)$/i) || nick.match(/pixiv\.net\/(?:[a-z-]+\/)?(?:users\/|member(?:_illust)?\.php\?id=)(\d+)/i);
+        if (direct) return [direct[1]];
 
         if (!this._cookie()) {
-            throw new Error("작가 검색에는 로그인이 필요합니다. 확장 설정에서 로그인 쿠키(PHPSESSID)를 입력해 주세요.");
+            throw new Error("닉네임 검색에는 로그인 쿠키(PHPSESSID)가 필요합니다. 작가 ID(숫자)나 프로필 주소를 넣으면 로그인 없이 볼 수 있습니다.");
         }
 
         try {
@@ -657,8 +687,8 @@ class DefaultExtension extends MProvider {
                     if (name.toLowerCase() === nick.toLowerCase()) exact.push(id);
                     else others.push(id);
                 }
-                const combined = exact.concat(others);
-                if (combined.length) return combined;
+                if (exact.length) return exact;
+                if (others.length) return others;
             }
         } catch (e) {
         }
@@ -686,42 +716,52 @@ class DefaultExtension extends MProvider {
             if (name.toLowerCase() === nick.toLowerCase()) exact.push(id);
             else others.push(id);
         }
-        return exact.concat(others);
+        return exact.length ? exact : others;
     }
 
-    async _searchUserWorks(nick, f, page, st) {
+    async _searchUserWorks(nick, q, f, st) {
         if (!st.userIds) {
-            st.userIds = await this._findUserIds(nick);
+            const found = await this._findUserIds(nick.trim());
+            if (!found.length) {
+                throw new Error("'" + nick + "' 작가를 찾지 못했습니다. 작가 ID(숫자)나 프로필 주소를 넣어 보세요.");
+            }
+            st.userIds = found.slice(0, 3);
+            st.userPage = 1;
         }
-        if (!st.userIds.length) return { list: [], hasNextPage: false };
 
-        const targetIds = st.userIds.slice(0, 3);
-        const collected = [];
-        let anyHasMore = false;
+        const titleWords = q.split(" ").filter((x) => x).map((w) => this._norm(w));
+        const tagWords = f.tags.split(" ").filter((x) => x);
+        const keep = (d) => {
+            if (titleWords.length) {
+                const text = this._norm(d.title) + " " + this._norm(d.series && d.series.title);
+                if (!titleWords.every((w) => text.indexOf(w) >= 0)) return false;
+            }
+            if (tagWords.length && !this._matchTags(d, tagWords, f.sMode)) return false;
+            if (d.x_restrict !== undefined && d.x_restrict !== null) {
+                const adult = Number(d.x_restrict) > 0;
+                if (f.mode === "r18" && !adult) return false;
+                if (f.mode === "safe" && adult) return false;
+            }
+            return true;
+        };
 
-        for (const uid of targetIds) {
-            const params = { id: uid, p: page };
-            if (f.type) params.type = f.type;
-            const body = await this._json(this._url("/touch/ajax/user/illusts", params), this._headers(false), "작가 작품");
-            const part = ((body && body.illusts) || []).filter((d) => d && d.id && !d.is_ad_container);
-            if (part.length) {
-                anyHasMore = true;
+        let list = [];
+        let hasMore = true;
+        // 조건에 맞는 작품이 나올 때까지 다음 쪽을 확인 (한 번에 최대 10쪽)
+        for (let tries = 0; !list.length && hasMore && tries < 10; tries++) {
+            const collected = [];
+            hasMore = false;
+            for (const uid of st.userIds) {
+                const body = await this._json(this._url("/touch/ajax/user/illusts", { id: uid, type: f.type, p: st.userPage }), this._headers(false), "작가 작품");
+                const part = ((body && body.illusts) || []).filter((d) => d && d.id && !d.is_ad_container);
+                if (part.length) hasMore = true;
                 for (const x of part) collected.push(x);
             }
+            st.userPage++;
+            list = this._toMangas(collected.filter(keep), st.seen, q);
         }
 
-        let filtered = collected;
-        if (f.tags) {
-            const words = f.tags.split(" ").filter((x) => x);
-            if (f.sMode === "s_tag_full") {
-                filtered = filtered.filter((d) => words.every((w) => (d.tags || []).indexOf(w) >= 0));
-            } else {
-                const re = new RegExp(words.map((w) => this._escapeRegex(w)).join("|"), "i");
-                filtered = filtered.filter((d) => (d.tags || []).some((t) => re.test(this._str(t))));
-            }
-        }
-
-        return { list: this._toMangas(filtered, st.seen), hasNextPage: anyHasMore };
+        return { list: list, hasNextPage: hasMore };
     }
 
     _parseLink(url) {
@@ -899,15 +939,16 @@ class DefaultExtension extends MProvider {
             {
                 type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
                 values: [
+                    this._opt("자동 (제목 · 설명문 + 태그)", "auto"),
                     this._opt("태그 (부분 일치)", "s_tag"),
                     this._opt("태그 (완전 일치)", "s_tag_full"),
                     this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "HeaderFilter", name: "작가 필터: 닉네임 또는 숫자 ID 입력 시 해당 작가의 작품 목록 표시 (로그인 필요)" },
-            { type_name: "TextFilter", type: "users", name: "작가 (닉네임 또는 ID)", state: "" },
+            { type_name: "HeaderFilter", name: "작가 필터: 숫자 ID·프로필 주소(로그인 불필요) 또는 닉네임(로그인 필요). 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
+            { type_name: "TextFilter", type: "users", name: "작가 (ID · 프로필 주소 · 닉네임)", state: "" },
             {
-                type_name: "SelectFilter", type: "rating", name: "연령 등급", state: 2,
+                type_name: "SelectFilter", type: "rating", name: "연령 등급", state: 0,
                 values: [
                     this._opt("전체", "all"),
                     this._opt("전체 연령", "safe"),
