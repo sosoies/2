@@ -28,13 +28,7 @@ const HITOMI_DEFAULT_EXCLUDES = [
 const HITOMI_TAG_KO = {};
 
 const HITOMI_LANGS = [
-  ["all", "전체"], ["korean", "한국어"], ["japanese", "일본어"], ["english", "영어"],
-  ["chinese", "중국어"], ["spanish", "스페인어"], ["french", "프랑스어"], ["german", "독일어"],
-  ["italian", "이탈리아어"], ["portuguese", "포르투갈어"], ["russian", "러시아어"], ["ukrainian", "우크라이나어"],
-  ["polish", "폴란드어"], ["czech", "체코어"], ["hungarian", "헝가리어"], ["turkish", "터키어"],
-  ["arabic", "아랍어"], ["hindi", "힌디어"], ["indonesian", "인도네시아어"], ["vietnamese", "베트남어"],
-  ["thai", "태국어"], ["esperanto", "에스페란토"], ["catalan", "카탈루냐어"], ["danish", "덴마크어"],
-  ["estonian", "에스토니아어"], ["javanese", "자바어"], ["cebuano", "세부아노어"]
+  ["all", "전체"], ["korean", "한국어"], ["japanese", "일본어"], ["english", "영어"]
 ];
 
 const HITOMI_SORTS = {
@@ -54,16 +48,13 @@ const HITOMI_SORT_NAMES = [
   ["week", "인기: 주간"],
   ["month", "인기: 월간"],
   ["year", "인기: 연간"],
-  ["random", "랜덤"]
 ];
 
 const HITOMI_TYPES = [
   ["doujinshi", "동인지"],
   ["manga", "만화"],
   ["artistcg", "작가 CG"],
-  ["gamecg", "게임 CG"],
-  ["imageset", "이미지 세트"],
-  ["anime", "애니"]
+  ["imageset", "이미지 세트"]
 ];
 
 const HITOMI_TEXT = [
