@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "K-Hentai",
     baseUrl: "https://k-hentai.org",
-    version: "1.4.0",
+    version: "1.5.4",
   },
 ];
 
@@ -12,39 +12,15 @@ const THUMBS = "https://khentai-t.siam-cdn.net";
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
 
-// ==========================================
-// [내장 차단 필터] 여기에 보고 추가하세요
-// ==========================================
-// 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
-const BLOCKED_CATEGORIES = ["4","5","7","8","9"];
-
-// 1. 갤러리 ID 차단 (예: "123456", "789012")
-const BLOCKED_IDS = [
-  // "123456",
-];
-
-// 2. 제목 / 원제 포함 단어 차단 (예: "NTR", "ai generated", "샘플")
-const BLOCKED_TITLES = [
-  // "차단할 제목 키워드",
-];
-
-// 3. 태그 차단 (예: "other:ai generated", "female:ntr", "scatology")
+const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9"];
 const BLOCKED_TAGS = [
-  "male:yaoi","male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
+  "male:yaoi", "male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
   "male:amputee", "female:amputee", "male:guro", "female:guro", "male:snuff", "female:snuff", "male:scat",
   "female:scat", "male:necrophilia", "female:necrophilia", "female:robot", "female:goblin", "male:goblin",
-  "female:shemale","female:bbw","male:pegging"
-  // "other:ai generated",
+  "female:shemale", "female:bbw", "male:pegging",
 ];
-
-// 4. 작가 / 그룹명 차단 (예: "작가명", "서클명")
-const BLOCKED_AUTHORS = [
-  // "차단할 작가명",
-];
-// ==========================================
 
 const CATEGORIES = [
-  ["", "전체"],
   ["1", "동인지"],
   ["2", "만화"],
   ["3", "아티스트 CG"],
@@ -54,8 +30,20 @@ const CATEGORIES = [
 ];
 
 const LANGUAGES = [
-  ["", "전체"],
   ["korean", "한국어"],
+  ["japanese", "일본어"],
+  ["english", "영어"],
+];
+
+// [필터 키, 라벨, 접두사] - 비어 두면 입력값 그대로 사용
+const TAG_INPUT_FIELDS = [
+  ["artist", "작가", "artist"],
+  ["group", "그룹", "group"],
+  ["series", "시리즈", "parody"],
+  ["character", "캐릭터", "character"],
+  ["male", "남성 태그", "male"],
+  ["female", "여성 태그", "female"],
+  ["tag", "태그", ""],
 ];
 
 const SORTS = [
@@ -80,18 +68,6 @@ const normalizeTagText = (tag) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const isBlockedId = (id) => {
-  const targetId = String(id || "").trim();
-  return Boolean(targetId) && BLOCKED_IDS.some((x) => String(x || "").trim() === targetId);
-};
-
-const isBlockedTitle = (...titles) => {
-  const keywords = BLOCKED_TITLES.map((k) => String(k || "").trim().toLowerCase()).filter(Boolean);
-  if (!keywords.length) return false;
-  const combined = titles.map((t) => String(t || "").toLowerCase()).join(" ").trim();
-  return Boolean(combined) && keywords.some((kw) => combined.includes(kw));
-};
-
 const isBlockedTag = (tag) => {
   const normTag = normalizeTagText(tag);
   if (!normTag) return false;
@@ -105,20 +81,9 @@ const isBlockedTag = (tag) => {
   });
 };
 
-const isBlockedAuthor = (authorText) => {
-  const target = String(authorText || "").trim().toLowerCase();
-  if (!target) return false;
-  return BLOCKED_AUTHORS
-    .map((a) => String(a || "").trim().toLowerCase())
-    .filter(Boolean)
-    .some((ba) => target.includes(ba));
-};
-
-const isBlockedEntry = ({ id = "", title = "", titleJpn = "", author = "", tags = [] } = {}) =>
-  isBlockedId(id) ||
-  isBlockedTitle(title, titleJpn) ||
-  isBlockedAuthor(author) ||
-  (Array.isArray(tags) && tags.some(isBlockedTag));
+const hasBlockedTag = (tags) =>
+  Array.isArray(tags) &&
+  tags.some((t) => isBlockedTag(Array.isArray(t?.tag) ? t.tag.join(":") : String(t)));
 
 const selectFilter = (type, name, values) => ({
   type_name: "SelectFilter",
@@ -132,6 +97,25 @@ const selectFilter = (type, name, values) => ({
   })),
 });
 
+const textFilter = (type, name, state = "") => ({
+  type_name: "TextFilter",
+  type,
+  name,
+  state,
+});
+
+const checkBoxGroupFilter = (type, name, entries) => ({
+  type_name: "GroupFilter",
+  type,
+  name,
+  state: entries.map(([value, label]) => ({
+    type_name: "CheckBox",
+    name: label,
+    value,
+    state: false,
+  })),
+});
+
 const flattenFilters = (raw) => {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw;
@@ -139,15 +123,17 @@ const flattenFilters = (raw) => {
   return [];
 };
 
+const findFilterItem = (filters, type) =>
+  flattenFilters(filters).find((item) => item && (item.type === type || item.name === type));
+
 const getSelectedFilterValue = (filters, type) => {
-  const list = flattenFilters(filters);
-  const found = list.find((item) => item && (item.type === type || item.name === type));
+  const found = findFilterItem(filters, type);
   if (!found) return "";
 
   const vals = Array.isArray(found.values) ? found.values : [];
   const rawState = found.state !== undefined && found.state !== null ? found.state : found.value;
 
-  if (rawState && typeof rawState === "object") {
+  if (rawState && typeof rawState === "object" && !Array.isArray(rawState)) {
     if ("value" in rawState) return String(rawState.value ?? "");
     if ("name" in rawState && vals.length) {
       const foundByName = vals.find((v) => v && typeof v === "object" && v.name === rawState.name);
@@ -179,11 +165,50 @@ const getSelectedFilterValue = (filters, type) => {
   return rawState !== undefined && rawState !== null ? String(rawState) : "";
 };
 
-const getCategoryLabel = (categoryId) =>
-  CATEGORIES.find(([id]) => String(id) === String(categoryId))?.[1] || (categoryId || "전체");
+const getTextFilterValue = (filters, type) => {
+  const found = findFilterItem(filters, type);
+  if (!found) return "";
+  const rawState = found.state !== undefined && found.state !== null ? found.state : found.value;
+  return typeof rawState === "string" || typeof rawState === "number" ? String(rawState).trim() : "";
+};
 
-const getLanguageLabel = (langValue) =>
-  LANGUAGES.find(([val]) => String(val) === String(langValue))?.[1] || (langValue || "전체");
+const getCheckedValues = (filters, type) => {
+  const found = findFilterItem(filters, type);
+  const rawState = found?.state;
+  if (!Array.isArray(rawState)) return [];
+  return rawState
+    .filter((entry) => {
+      if (!entry || typeof entry !== "object") return false;
+      if (typeof entry.state === "boolean") return entry.state;
+      if (typeof entry.state === "number") return entry.state > 0;
+      if (typeof entry.state === "string") return ["true", "1", "checked", "on"].includes(entry.state.toLowerCase());
+      return Boolean(entry.checked);
+    })
+    .map((entry) => String(entry.value ?? entry.name ?? "").trim())
+    .filter(Boolean);
+};
+
+const getCategoryLabel = (categoryValue) => {
+  const parts = String(categoryValue || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!parts.length) return "전체";
+  return parts
+    .map((id) => CATEGORIES.find(([catId]) => String(catId) === String(id))?.[1] || id)
+    .join(", ");
+};
+
+const getLanguageLabel = (langValue) => {
+  const parts = String(langValue || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!parts.length) return "전체";
+  return parts
+    .map((code) => LANGUAGES.find(([val]) => String(val) === String(code))?.[1] || code)
+    .join(", ");
+};
 
 const normalizeSearchQuery = (raw) => {
   const text = String(raw || "").trim();
@@ -192,6 +217,26 @@ const normalizeSearchQuery = (raw) => {
     /(-?[a-z]+:)\s*([^:\s]+(?:\s+[^:\s]+)*)(?=\s+-?[a-z]+:|$)/gi,
     (_match, namespace, value) => `${namespace}${value.trim().replace(/\s+/g, "_")}`
   );
+};
+
+const buildFieldTokens = (rawText, prefix) => {
+  if (!String(rawText || "").trim()) return [];
+  const tokens = [];
+  for (const part of String(rawText).split(",")) {
+    const trimmed = part.trim().toLowerCase();
+    if (!trimmed || trimmed === "-") continue;
+    const isNegated = trimmed.startsWith("-");
+    const body = (isNegated ? trimmed.slice(1) : trimmed).trim().replace(/\s+/g, "_");
+    if (!body) continue;
+    if (/^-?[a-z]+:/.test(body)) {
+      tokens.push(isNegated && !body.startsWith("-") ? `-${body}` : body);
+    } else if (prefix) {
+      tokens.push(`${isNegated ? "-" : ""}${prefix}:${body}`);
+    } else {
+      tokens.push(`${isNegated ? "-" : ""}${body}`);
+    }
+  }
+  return tokens;
 };
 
 const is404Error = (err) => {
@@ -432,7 +477,6 @@ class DefaultExtension extends MProvider {
     for (const item of items) {
       const id = String(item?.id || "");
       const rawTitle = String(item?.title || item?.title_jpn || "").trim();
-      const jpnTitle = String(item?.title_jpn || "").trim();
       if (/^\d+$/.test(id) && rawTitle) {
         GLOBAL_TITLE_CACHE.set(id, rawTitle);
       }
@@ -441,10 +485,7 @@ class DefaultExtension extends MProvider {
         continue;
       }
 
-      const itemTags = (Array.isArray(item?.tags) ? item.tags : []).map((t) =>
-        Array.isArray(t?.tag) ? t.tag.join(":") : String(t)
-      );
-      if (isBlockedEntry({ id, title: rawTitle, titleJpn: jpnTitle, tags: itemTags })) {
+      if (hasBlockedTag(item?.tags)) {
         continue;
       }
 
@@ -487,25 +528,30 @@ class DefaultExtension extends MProvider {
 
   search(query, page, filters) {
     const normalizedQuery = normalizeSearchQuery(query);
-    const selectedCategory = getSelectedFilterValue(filters, "category");
-    const selectedLang = getSelectedFilterValue(filters, "language");
+    const checkedCategories = getCheckedValues(filters, "category").filter(
+      (id) => !BLOCKED_CATEGORIES.includes(id)
+    );
+    const checkedLanguages = getCheckedValues(filters, "language");
     const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
     const action = getSelectedFilterValue(filters, "tabSave") || "0";
 
+    const mergedCategories = [...new Set(checkedCategories)].join(",");
+    const mergedLangs = [...new Set(checkedLanguages.map((l) => l.toLowerCase()))];
+
     let notice = "";
     if (page === 1 && filters) {
-      const catLabel = getCategoryLabel(selectedCategory);
-      const langLabel = getLanguageLabel(selectedLang);
+      const catLabel = getCategoryLabel(mergedCategories);
+      const langLabel = getLanguageLabel(mergedLangs.join(","));
       const summary = `${catLabel} · ${langLabel} · ${effectiveSort}`;
 
       if (action === "1") {
-        this.setPref(`popularCategory_${this.sourceKey}`, this._encodeSavedValue(selectedCategory));
-        this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(selectedLang));
+        this.setPref(`popularCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
+        this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
-        this.setPref(`latestCategory_${this.sourceKey}`, this._encodeSavedValue(selectedCategory));
-        this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(selectedLang));
+        this.setPref(`latestCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
+        this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
@@ -529,16 +575,25 @@ class DefaultExtension extends MProvider {
       }
     }
 
-    const finalQuery =
-      selectedLang && !/(?:^|\s)-?language:/i.test(normalizedQuery)
-        ? [normalizedQuery, `language:${selectedLang}`].filter(Boolean).join(" ")
-        : normalizedQuery;
+    const extraTokens = [];
+    for (const [key, _label, prefix] of TAG_INPUT_FIELDS) {
+      const val = getTextFilterValue(filters, key);
+      if (val) {
+        extraTokens.push(...buildFieldTokens(val, prefix));
+      }
+    }
+
+    const parts = [normalizedQuery, ...extraTokens].filter(Boolean);
+    const primaryLang = mergedLangs[0] || "";
+    if (primaryLang && !/(?:^|\s)-?language:/i.test(parts.join(" "))) {
+      parts.push(`language:${primaryLang}`);
+    }
 
     return this.listing(
       page,
       {
-        search: finalQuery,
-        categories: selectedCategory,
+        search: parts.join(" ").trim(),
+        categories: mergedCategories,
         sort: effectiveSort,
       },
       notice
@@ -548,17 +603,15 @@ class DefaultExtension extends MProvider {
   getFilterList() {
     return [
       selectFilter("sort", "정렬", SORTS),
-      selectFilter("category", "분류", CATEGORIES),
-      selectFilter("language", "언어", LANGUAGES),
+      checkBoxGroupFilter("language", "언어", LANGUAGES),
+      checkBoxGroupFilter("category", "종류", CATEGORIES),
+      ...TAG_INPUT_FIELDS.map(([key, label]) => textFilter(key, label)),
       selectFilter("tabSave", "인기/최신 탭 저장", TAB_ACTIONS),
     ];
   }
 
   assertAllowed(tags) {
-    const names = (Array.isArray(tags) ? tags : []).map((t) =>
-      Array.isArray(t?.tag) ? t.tag.join(":") : String(t)
-    );
-    if (names.some(isBlockedTag)) {
+    if (hasBlockedTag(tags)) {
       throw new Error("차단 필터에 의해 숨겨진 항목입니다.");
     }
   }
@@ -628,15 +681,7 @@ class DefaultExtension extends MProvider {
       ),
     ];
 
-    if (
-      isBlockedEntry({
-        id,
-        title: data.title,
-        titleJpn: data.title_jpn,
-        author: authorText,
-        tags: rawGenres,
-      })
-    ) {
+    if (hasBlockedTag(rawGenres)) {
       throw new Error("차단 필터에 의해 숨겨진 항목입니다.");
     }
 
@@ -684,4 +729,4 @@ class DefaultExtension extends MProvider {
 
     return files.map((url) => ({ url, headers: this.getHeaders() }));
   }
-                   }
+}
