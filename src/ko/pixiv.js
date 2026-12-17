@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.0.1",
+    version: "1.2.0",
   }
 ];
 
@@ -14,14 +14,12 @@ const PX_QUALITY = ["thumb_mini", "small", "regular", "original"];
 const F = {
     SPECIAL: 1,
     TYPE: 2,
-    TAGS: 3,
-    TAGMODE: 4,
-    USERS: 6,
-    RATING: 7,
-    AI: 8,
-    SORT: 9,
-    BEFORE: 10,
-    AFTER: 11,
+    RATING: 3,
+    AI: 4,
+    TAGS: 5,
+    TAGMODE: 6,
+    USERS: 8,
+    TABSAVE: 10,
 };
 
 class DefaultExtension extends MProvider {
@@ -32,6 +30,40 @@ class DefaultExtension extends MProvider {
         } catch (e) {
             return def;
         }
+    }
+
+    _tabKey(tab) {
+        return "tab_" + tab + "_" + String((this.source && this.source.id) || "pixiv");
+    }
+
+    _tabLoad(tab) {
+        const key = this._tabKey(tab);
+        let raw = "";
+        try {
+            const sp = new SharedPreferences();
+            if (typeof sp.getString === "function") raw = sp.getString(key, "");
+            if (!raw && typeof sp.get === "function") raw = sp.get(key);
+        } catch (e) {}
+        if (!raw && this._tabMem && this._tabMem[key]) raw = this._tabMem[key];
+        if (!raw) return null;
+        try {
+            const j = JSON.parse(String(raw));
+            return j && j.f ? j : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    _tabSave(tab, cfg) {
+        const key = this._tabKey(tab);
+        const str = cfg ? JSON.stringify(cfg) : "";
+        if (!this._tabMem) this._tabMem = {};
+        this._tabMem[key] = str;
+        try {
+            const sp = new SharedPreferences();
+            if (typeof sp.setString === "function") sp.setString(key, str);
+            if (typeof sp.set === "function") sp.set(key, str);
+        } catch (e) {}
     }
 
     _lang() {
@@ -404,6 +436,8 @@ class DefaultExtension extends MProvider {
             st.sig = "popular";
             st.userIds = null;
         }
+        const saved = this._tabLoad("popular");
+        if (saved) return await this._runSaved(saved, page, st);
         const mode = this._cookie() ? "daily_r18" : "daily";
         return await this._fetchRanking(mode, "manga", page, st.seen);
     }
@@ -416,6 +450,8 @@ class DefaultExtension extends MProvider {
             st.sig = "latest";
             st.userIds = null;
         }
+        const saved = this._tabLoad("latest");
+        if (saved) return await this._runSaved(saved, page, st);
         const seen = st.seen;
         const list = [];
 
@@ -444,6 +480,16 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    // 저장해 둔 필터 조합으로 인기/최신 탭 목록 불러오기
+    async _runSaved(cfg, page, st) {
+        if (page === 1) {
+            st.next = 1;
+            st.userIds = null;
+            st.userPage = 1;
+        }
+        return await this._searchCore(cfg.q || "", cfg.f, page, st);
+    }
+
     async search(query, page, filters) {
         // 일본어 전각 공백(U+3000)도 일반 공백으로 처리
         const q = String(query || "").replace(/\s+/g, " ").trim();
@@ -462,6 +508,46 @@ class DefaultExtension extends MProvider {
             st.userPage = 1;
         }
 
+        let notice = "";
+        const action = this._tabAction(filters);
+        if (page === 1 && action !== "0") notice = this._applyTabAction(action, q, f);
+
+        const res = await this._searchCore(q, f, page, st);
+        if (notice) res.list.unshift({ name: notice, link: "/artworks/0", imageUrl: "" });
+        return res;
+    }
+
+    _tabAction(filters) {
+        const fl = filters && filters[F.TABSAVE];
+        if (!fl || !fl.values) return "0";
+        const v = fl.values[fl.state];
+        return v ? String(v.value) : "0";
+    }
+
+    _applyTabAction(action, q, f) {
+        const cfg = { q: q, f: { special: f.special, type: f.type, tags: f.tags, sMode: f.sMode, users: f.users, mode: f.mode, aiType: f.aiType, order: "date_d", before: "", after: "" } };
+        if (action === "1") {
+            this._tabSave("popular", cfg);
+            return "[인기 탭 저장] 인기 탭을 새로고침하면 적용됩니다";
+        }
+        if (action === "2") {
+            this._tabSave("latest", cfg);
+            return "[최신 탭 저장] 최신 탭을 새로고침하면 적용됩니다";
+        }
+        if (action === "3") {
+            this._tabSave("popular", null);
+            return "[인기 탭 기본값 복원]";
+        }
+        if (action === "4") {
+            this._tabSave("latest", null);
+            return "[최신 탭 기본값 복원]";
+        }
+        this._tabSave("popular", null);
+        this._tabSave("latest", null);
+        return "[두 탭 모두 기본값 복원]";
+    }
+
+    async _searchCore(q, f, page, st) {
         if (f.special) {
             return await this._handleSpecialMode(f, page, st.seen);
         }
@@ -614,9 +700,9 @@ class DefaultExtension extends MProvider {
             users: txt(F.USERS),
             mode: sel(F.RATING, "all"),
             aiType: sel(F.AI, ""),
-            order: sel(F.SORT, "date_d"),
-            before: txt(F.BEFORE),
-            after: txt(F.AFTER),
+            order: "date_d",
+            before: "",
+            after: "",
         };
     }
 
@@ -663,10 +749,6 @@ class DefaultExtension extends MProvider {
     async _findUserIds(nick) {
         const direct = nick.match(/^(?:user:)?\s*(\d+)$/i) || nick.match(/pixiv\.net\/(?:[a-z-]+\/)?(?:users\/|member(?:_illust)?\.php\?id=)(\d+)/i);
         if (direct) return [direct[1]];
-
-        if (!this._cookie()) {
-            throw new Error("닉네임 검색에는 로그인 쿠키(PHPSESSID)가 필요합니다. 작가 ID(숫자)나 프로필 주소를 넣으면 로그인 없이 볼 수 있습니다.");
-        }
 
         try {
             const body = await this._json(this._url("/touch/ajax/search/users", {
@@ -904,27 +986,29 @@ class DefaultExtension extends MProvider {
         return { type_name: "SelectOption", name: name, value: value };
     }
 
+    _modeOptions() {
+        return [
+            this._opt("추천 (디스커버리 - 전체)", "discovery_all"),
+            this._opt("추천 (디스커버리 - R-18, 로그인 필요)", "discovery_r18"),
+            this._opt("랭킹 - R-18 일간", "rank_daily_r18"),
+            this._opt("랭킹 - R-18 주간", "rank_weekly_r18"),
+            this._opt("랭킹 - 남성 인기", "rank_male"),
+            this._opt("랭킹 - 남성 인기 R-18 (로그인 필요)", "rank_male_r18"),
+            this._opt("랭킹 - 일간", "rank_daily"),
+            this._opt("랭킹 - 주간", "rank_weekly"),
+            this._opt("랭킹 - 월간", "rank_monthly"),
+            this._opt("랭킹 - 신인", "rank_rookie"),
+            this._opt("팔로우 작가 신작 (로그인 필요)", "follow_latest"),
+            this._opt("내 북마크 - 공개 (로그인 필요)", "bookmark_public"),
+            this._opt("내 북마크 - 비공개 (로그인 필요)", "bookmark_private"),
+        ];
+    }
+
     getFilterList() {
         return [
-            { type_name: "HeaderFilter", name: "팁: 픽시브 링크, aid:123(작품), user:123(작가), sid:123(시리즈) 바로가기 지원" },
             {
-                type_name: "SelectFilter", type: "special", name: "탐색", state: 0,
-                values: [
-                    this._opt("일반 검색", ""),
-                    this._opt("디스커버리 - 전체", "discovery_all"),
-                    this._opt("디스커버리 - R-18", "discovery_r18"),
-                    this._opt("랭킹 - R-18 일간", "rank_daily_r18"),
-                    this._opt("랭킹 - R-18 주간", "rank_weekly_r18"),
-                    this._opt("랭킹 - 남성 인기", "rank_male"),
-                    this._opt("랭킹 - 남성 인기 R-18", "rank_male_r18"),
-                    this._opt("랭킹 - 일간", "rank_daily"),
-                    this._opt("랭킹 - 주간", "rank_weekly"),
-                    this._opt("랭킹 - 월간", "rank_monthly"),
-                    this._opt("랭킹 - 신인", "rank_rookie"),
-                    this._opt("팔로우 작가 신작", "follow_latest"),
-                    this._opt("내 북마크 - 공개", "bookmark_public"),
-                    this._opt("내 북마크 - 비공개", "bookmark_private"),
-                ],
+                type_name: "SelectFilter", type: "special", name: "탐색 모드", state: 0,
+                values: [this._opt("일반 검색", "")].concat(this._modeOptions()),
             },
             {
                 type_name: "SelectFilter", type: "type", name: "작품 종류", state: 0,
@@ -935,18 +1019,6 @@ class DefaultExtension extends MProvider {
                     this._opt("움짤", "ugoira"),
                 ],
             },
-            { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
-            {
-                type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
-                values: [
-                    this._opt("자동 (제목 · 설명문 + 태그)", "auto"),
-                    this._opt("태그 (부분 일치)", "s_tag"),
-                    this._opt("태그 (완전 일치)", "s_tag_full"),
-                    this._opt("제목 · 설명문", "s_tc"),
-                ],
-            },
-            { type_name: "HeaderFilter", name: "작가 필터: 숫자 ID·프로필 주소 또는 닉네임. 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
-            { type_name: "TextFilter", type: "users", name: "작가 (ID · 프로필 주소 · 닉네임)", state: "" },
             {
                 type_name: "SelectFilter", type: "rating", name: "연령 등급", state: 0,
                 values: [
@@ -962,16 +1034,28 @@ class DefaultExtension extends MProvider {
                     this._opt("AI 생성 작품 숨기기", "1"),
                 ],
             },
+            { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
             {
-                type_name: "SelectFilter", type: "sort", name: "정렬", state: 0,
+                type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
                 values: [
-                    this._opt("최신순", "date_d"),
-                    this._opt("오래된순", "date"),
-                    this._opt("인기순 (프리미엄 계정 전용)", "popular_d"),
+                    this._opt("자동 (제목 · 설명문 + 태그)", "auto"),
+                    this._opt("태그 (부분 일치)", "s_tag"),
+                    this._opt("태그 (완전 일치)", "s_tag_full"),
+                    this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "TextFilter", type: "before", name: "게시일 이전 (YYYY-MM-DD)", state: "" },
-            { type_name: "TextFilter", type: "after", name: "게시일 이후 (YYYY-MM-DD)", state: "" },
+            { type_name: "TextFilter", type: "author", name: "작가", state: "" },
+            {
+                type_name: "SelectFilter", type: "tabSave", name: "인기/최신 탭 저장", state: 0,
+                values: [
+                    this._opt("저장하지 않음", "0"),
+                    this._opt("선택한 필터를 인기 탭에 저장", "1"),
+                    this._opt("선택한 필터를 최신 탭에 저장", "2"),
+                    this._opt("인기 탭 기본값 복원", "3"),
+                    this._opt("최신 탭 기본값 복원", "4"),
+                    this._opt("두 탭 모두 기본값 복원", "5"),
+                ],
+            },
         ];
     }
 
