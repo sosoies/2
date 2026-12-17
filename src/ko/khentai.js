@@ -4,7 +4,7 @@ const mangayomiSources = [
     name: "K-Hentai",
     lang: "ko",
     baseUrl: "https://k-hentai.org",
-    version: "1.0.9",
+    version: "1.1.1",
     isNsfw: true,
   },
 ];
@@ -15,6 +15,30 @@ const USER_AGENT =
 const THUMBS = "https://khentai-t.siam-cdn.net";
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
+
+// ==========================================
+// [내장 차단 필터] 여기에 보고 추가하세요
+// ==========================================
+// 1. 갤러리 ID 차단 (예: "123456", "789012")
+const BLOCKED_IDS = [
+  // "123456",
+];
+
+// 2. 제목 / 원제 포함 단어 차단 (예: "NTR", "ai generated", "샘플")
+const BLOCKED_TITLES = [
+  // "차단할 제목 키워드",
+];
+
+// 3. 태그 차단 (예: "other:ai generated", "female:ntr", "scatology")
+const BLOCKED_TAGS = [
+  // "other:ai generated",
+];
+
+// 4. 작가 / 그룹명 차단 (예: "작가명", "서클명")
+const BLOCKED_AUTHORS = [
+  // "차단할 작가명",
+];
+// ==========================================
 
 const CATEGORIES = [
   ["", "전체"],
@@ -40,6 +64,57 @@ const SORTS = [
   ["popular", "조회순"],
   ["id_asc", "오래된순"],
 ];
+
+const normalizeTagText = (tag) =>
+  String(tag || "")
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const isBlockedId = (id) => {
+  const targetId = String(id || "").trim();
+  if (!targetId) return false;
+  return BLOCKED_IDS.some((x) => String(x || "").trim() === targetId);
+};
+
+const isBlockedTitle = (...titles) => {
+  const keywords = BLOCKED_TITLES.map((k) => String(k || "").trim().toLowerCase()).filter(Boolean);
+  if (!keywords.length) return false;
+  const combined = titles
+    .map((t) => String(t || "").toLowerCase())
+    .join(" ");
+  if (!combined.trim()) return false;
+  return keywords.some((kw) => combined.includes(kw));
+};
+
+const isBlockedTag = (tag) => {
+  const normTag = normalizeTagText(tag);
+  if (!normTag) return false;
+  const blockedList = BLOCKED_TAGS.map(normalizeTagText).filter(Boolean);
+  if (!blockedList.length) return false;
+
+  const tagValueOnly = normTag.includes(":") ? normTag.split(":").slice(1).join(":").trim() : normTag;
+  return blockedList.some((b) => {
+    const bValueOnly = b.includes(":") ? b.split(":").slice(1).join(":").trim() : b;
+    return normTag === b || tagValueOnly === b || normTag === bValueOnly || normTag.includes(b);
+  });
+};
+
+const isBlockedAuthor = (authorText) => {
+  const target = String(authorText || "").trim().toLowerCase();
+  if (!target) return false;
+  const blockedAuthors = BLOCKED_AUTHORS.map((a) => String(a || "").trim().toLowerCase()).filter(Boolean);
+  return blockedAuthors.some((ba) => target.includes(ba));
+};
+
+const isBlockedEntry = ({ id = "", title = "", titleJpn = "", author = "", tags = [] } = {}) => {
+  if (isBlockedId(id)) return true;
+  if (isBlockedTitle(title, titleJpn)) return true;
+  if (isBlockedAuthor(author)) return true;
+  if (Array.isArray(tags) && tags.some((t) => isBlockedTag(t))) return true;
+  return false;
+};
 
 const selectFilter = (type, name, values) => ({
   type_name: "SelectFilter",
@@ -435,9 +510,15 @@ class DefaultExtension extends MProvider {
     for (const item of items) {
       const id = String(item?.id || "");
       const rawTitle = String(item?.title || item?.title_jpn || "").trim();
+      const jpnTitle = String(item?.title_jpn || "").trim();
       if (/^\d+$/.test(id) && rawTitle) {
         GLOBAL_TITLE_CACHE.set(id, rawTitle);
       }
+
+      if (isBlockedEntry({ id, title: rawTitle, titleJpn: jpnTitle })) {
+        continue;
+      }
+
       const displayName = rawTitle || (id ? `갤러리 ${id}` : "");
       if (/^\d+$/.test(id) && !seenIds.has(id) && !map.has(`/r/${id}`)) {
         seenIds.add(id);
@@ -490,12 +571,8 @@ class DefaultExtension extends MProvider {
     const normalizedQuery = normalizeSearchQuery(query);
     const selectedCategory = getSelectedFilterValue(filters, "category");
     const selectedLang = getSelectedFilterValue(filters, "language");
-    const selectedSort = getSelectedFilterValue(filters, "sort");
-    const selectedMode = getSelectedFilterValue(filters, "mode");
+    const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
     const action = getSelectedFilterValue(filters, "tabSave") || "0";
-
-    const effectiveSort =
-      selectedSort || (selectedMode === "popular" ? "popular" : "id_desc");
 
     let notice = "";
     if (page === 1 && filters) {
@@ -552,10 +629,6 @@ class DefaultExtension extends MProvider {
 
   getFilterList() {
     return [
-      selectFilter("mode", "목록", [
-        ["latest", "최신"],
-        ["popular", "인기"],
-      ]),
       selectFilter("sort", "정렬", SORTS),
       selectFilter("category", "분류", CATEGORIES),
       selectFilter("language", "언어", LANGUAGES),
@@ -631,6 +704,8 @@ class DefaultExtension extends MProvider {
         const candTitle = titleTextMatch
           ? titleTextMatch[1].replace(/<[^>]+>/g, "").trim()
           : "";
+
+        if (isBlockedTitle(candTitle)) continue;
 
         const score = resolvedTitle ? scoreTitleMatch(resolvedTitle, candTitle) : 1;
         if (score > bestScore || !bestMatch) {
@@ -763,6 +838,31 @@ class DefaultExtension extends MProvider {
         .filter(([key]) => key === ns)
         .map(([, val]) => val.replace(/_/g, " "));
 
+    const authorText = [...pickTagValues("artist"), ...pickTagValues("group")].join(", ");
+    const rawGenres = [
+      ...new Set(
+        parsedTags
+          .filter(
+            ([ns]) =>
+              !["artist", "group", "language", "parody", "character"].includes(ns)
+          )
+          .map(([ns, val]) => `${ns}:${val.replace(/_/g, " ")}`)
+      ),
+    ];
+
+    if (
+      isBlockedEntry({
+        id,
+        title: data.title,
+        titleJpn: data.title_jpn,
+        author: authorText,
+        tags: rawGenres,
+      })
+    ) {
+      throw new Error("차단 필터에 의해 숨겨진 항목입니다.");
+    }
+
+    const filteredGenres = rawGenres.filter((g) => !isBlockedTag(g));
     const postedMs = 1000 * Number(data.posted);
     const catLabel = getCategoryLabel(data.category);
 
@@ -770,7 +870,7 @@ class DefaultExtension extends MProvider {
       name: String(data.title || data.title_jpn || `갤러리 ${id}`),
       link: data._galleryUrl || `/r/${id}`,
       imageUrl: this.thumbnail(data),
-      author: [...pickTagValues("artist"), ...pickTagValues("group")].join(", "),
+      author: authorText,
       description: [
         data._source === "e-hentai" && "출처: E-Hentai (자동 매치)",
         data.title_jpn && `원제: ${data.title_jpn}`,
@@ -783,16 +883,7 @@ class DefaultExtension extends MProvider {
       ]
         .filter(Boolean)
         .join("\n"),
-      genre: [
-        ...new Set(
-          parsedTags
-            .filter(
-              ([ns]) =>
-                !["artist", "group", "language", "parody", "character"].includes(ns)
-            )
-            .map(([ns, val]) => `${ns}:${val.replace(/_/g, " ")}`)
-        ),
-      ],
+      genre: filteredGenres,
       status: 1,
       chapters: [
         {
