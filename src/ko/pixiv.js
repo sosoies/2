@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.0",
+    version: "1.3.2",
   }
 ];
 
@@ -15,7 +15,7 @@ const PX_QUALITY = ["thumb_mini", "small", "regular", "original"];
 // [내장 차단 필터] 여기에 직접 추가하세요 (목록·검색 결과에서 숨김)
 // ==========================================
 // 1. 태그 차단: 태그 이름이 정확히 같으면 숨김 (대소문자·전각/반각 무시). 예: "AI生成", "NTR"
-const BLOCKED_TAGS = ["四肢切断", "ケモノ", "獣人", "メカ", "R-18G", "割礼", "女子割礼", "包茎手術", "四肢切断", "夏五", "インジュナ", "男エロ",
+const BLOCKED_TAGS = ["四肢切断", "ケモノ", "獣人", "メカ", "R-18G", "割礼", "女子割礼", "包茎手術", "四肢切断", "夏五", "インジュナ", "男エロ",
 "創作BL", "カイ潔", "ゲイ"," BL", "scat", "大スカ", "スカトロ", "うんこ", "yaoi", "gay", "HS2", "HoneySelect2", "3D", "3DCG", "ふた×男", "メスケモ", "ふたなり",
 "獣化"
 ];
@@ -610,6 +610,9 @@ class DefaultExtension extends MProvider {
 
         if (f.users) return await this._searchUserWorks(f.users, q, f, st);
 
+        // 움짤은 touch 검색이 type=ugoira를 제대로 처리하지 못해서 웹 검색 API 사용
+        if (f.type === "ugoira") return await this._searchUgoiraWeb(q, f, page, st);
+
         const tagWords = f.tags.split(" ").filter((x) => x);
         const word = q || f.tags || "漫画";
 
@@ -661,6 +664,93 @@ class DefaultExtension extends MProvider {
             st.next = p + 1;
             const kept = filterTags ? raw.filter((d) => this._matchTags(d, tagWords, f.sMode)) : raw;
             list = this._toMangas(kept, st.seen, q);
+            tries++;
+        }
+        return { list: list, hasNextPage: hasNext };
+    }
+
+    // 움짤 전용 웹 검색: 사이트의 '작품 종류: うごイラ' 필터와 같은 /ajax/search/illustrations?type=ugoira 사용
+    async _searchUgoiraWeb(q, f, page, st) {
+        const tagWords = f.tags.split(" ").filter((x) => x);
+        const word = q || f.tags || "うごイラ";
+        let modes;
+        if (f.sMode !== "auto") modes = [f.sMode];
+        else modes = q ? ["s_tag", "s_tc"] : ["s_tag"];
+        const filterTags = Boolean(q && tagWords.length);
+
+        const extract = (body) => {
+            if (!body) return [];
+            for (const key of ["illust", "illustManga", "artworks"]) {
+                const d = body[key] && body[key].data;
+                if (Array.isArray(d)) return d;
+            }
+            return [];
+        };
+
+        let list = [];
+        let hasNext = true;
+        let tries = 0;
+        while (!list.length && hasNext && tries < 6) {
+            const p = st.next;
+            const results = [];
+            let lastErr = null;
+            for (const sMode of modes) {
+                const params = {
+                    word: word,
+                    order: f.order,
+                    mode: f.mode,
+                    p: p,
+                    s_mode: sMode,
+                    type: "ugoira",
+                    ai_type: f.aiType,
+                    ecd: f.before,
+                    scd: f.after,
+                };
+                let data = [];
+                // 일러스트 전용 경로를 먼저 쓰고, 비어 있거나 실패하면 artworks 경로로 재시도
+                for (const ep of ["illustrations", "artworks"]) {
+                    try {
+                        const body = await this._json(
+                            this._url("/ajax/search/" + ep + "/" + encodeURIComponent(word), params),
+                            this._headers(true),
+                            "움짤 검색"
+                        );
+                        data = extract(body).filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container);
+                        if (data.length) break;
+                    } catch (e) {
+                        lastErr = e;
+                    }
+                }
+                results.push(data);
+            }
+            if (results.every((r) => !r.length)) {
+                if (lastErr) throw lastErr;
+                hasNext = false;
+                break;
+            }
+
+            // 검색 방식별 결과를 번갈아 섞음 (중복은 _toMangas에서 제거)
+            const raw = [];
+            const longest = Math.max.apply(null, results.map((r) => r.length));
+            for (let i = 0; i < longest; i++) {
+                for (const r of results) if (r[i]) raw.push(r[i]);
+            }
+            st.next = p + 1;
+
+            const cards = raw
+                .map((w) => ({
+                    id: w.id,
+                    title: this._str(w.title, "(제목 없음)"),
+                    url: this._str(w.url) || this._str(w.urls),
+                    tags: w.tags,
+                    illustType: w.illustType !== undefined ? w.illustType : 2,
+                    series: null,
+                    author_details: { user_id: w.userId, user_name: this._str(w.userName) },
+                }))
+                .filter((c) => this._matchIllustType(c, "ugoira"))
+                .filter((c) => !filterTags || this._matchTags(c, tagWords, f.sMode));
+
+            list = this._toMangas(cards, st.seen, q);
             tries++;
         }
         return { list: list, hasNextPage: hasNext };
@@ -894,6 +984,8 @@ class DefaultExtension extends MProvider {
         const titleWords = q.split(" ").filter((x) => x).map((w) => this._norm(w));
         const tagWords = f.tags.split(" ").filter((x) => x);
         const keep = (d) => {
+            // 작가 작품 API가 type 파라미터를 무시해도 움짤/일러스트/만화 구분이 되도록 직접 거름
+            if (!this._matchIllustType(d, f.type)) return false;
             if (titleWords.length) {
                 const text = this._norm(d.title) + " " + this._norm(d.series && d.series.title);
                 if (!titleWords.every((w) => text.indexOf(w) >= 0)) return false;
@@ -1163,4 +1255,4 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-            }
+          }
