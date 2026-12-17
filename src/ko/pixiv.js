@@ -1166,10 +1166,6 @@ class DefaultExtension extends MProvider {
             this._opt("랭킹 - R-18 주간", "rank_weekly_r18"),
             this._opt("랭킹 - 남성 인기", "rank_male"),
             this._opt("랭킹 - 남성 인기 R-18 (로그인 필요)", "rank_male_r18"),
-            this._opt("랭킹 - 일간", "rank_daily"),
-            this._opt("랭킹 - 주간", "rank_weekly"),
-            this._opt("랭킹 - 월간", "rank_monthly"),
-            this._opt("랭킹 - 신인", "rank_rookie"),
             this._opt("팔로우 작가 신작 (로그인 필요)", "follow_latest"),
             this._opt("내 북마크 - 공개 (로그인 필요)", "bookmark_public"),
             this._opt("내 북마크 - 비공개 (로그인 필요)", "bookmark_private"),
@@ -1188,14 +1184,13 @@ class DefaultExtension extends MProvider {
                     this._opt("전체", ""),
                     this._opt("일러스트", "illust"),
                     this._opt("만화", "manga"),
-                    this._opt("움짤 (우고이라)", "ugoira"),
+                    this._opt("움짤", "ugoira"),
                 ],
             },
             {
                 type_name: "SelectFilter", type: "rating", name: "연령 등급", state: 0,
                 values: [
                     this._opt("전체", "all"),
-                    this._opt("전체 연령", "safe"),
                     this._opt("R-18", "r18"),
                 ],
             },
@@ -1206,7 +1201,7 @@ class DefaultExtension extends MProvider {
                     this._opt("AI 생성 작품 숨기기", "1"),
                 ],
             },
-            { type_name: "TextFilter", type: "tags", name: "태그 (공백", state: "" },
+            { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
             {
                 type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
                 values: [
