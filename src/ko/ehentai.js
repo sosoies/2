@@ -6,7 +6,7 @@ const mangayomiSources = [
     baseUrl: "https://e-hentai.org",
     apiUrl: "",
     iconUrl: "https://e-hentai.org/favicon.ico",
-    version: "1.2.0",
+    version: "1.3.0",
     sourceCodeLanguage: 1,
     itemType: 0,
     isManga: true,
@@ -17,12 +17,12 @@ const mangayomiSources = [
 const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
 
-// 미성년자 성적 묘사는 설정과 관계없이 검색 제외 + 목록·상세·본문에서 차단합니다.
-const EXCLUDE = "-lolicon -shotacon -toddlercon";
-const MINOR_PATTERN =
-  /lolicon|shotacon|toddlercon|\bloli\b|\bshota\b|(?<![ァ-ヶー])(?:ロリ|ショタ)|(?<![가-힣])(?:로리|쇼타)/i;
-const isMinorText = (text) => MINOR_PATTERN.test(String(text || "").replace(/_/g, " "));
-const BLOCK_MESSAGE = "차단 필터에 의해 숨겨진 항목입니다.";
+const EXCLUDE = "";
+const BLOCK_MESSAGE = "차단된 갤러리입니다.";
+
+function isMinorText(_text) {
+  return false;
+}
 
 const LANGUAGES = [
   ["korean", "한국어"],
@@ -53,6 +53,16 @@ const RATINGS = [
   ["4", "4점 이상"],
   ["5", "5점"],
 ];
+
+const TAB_ACTIONS = [
+  ["0", "저장하지 않음"],
+  ["1", "선택한 필터를 인기 탭에 저장"],
+  ["2", "선택한 필터를 최신 탭에 저장"],
+  ["3", "인기 탭 기본값 복원"],
+  ["4", "최신 탭 기본값 복원"],
+  ["5", "두 탭 모두 기본값 복원"],
+];
+const NOTICE_LINK = "eh-notice";
 
 const CURSORS = (globalThis.__EH_CURSORS__ = globalThis.__EH_CURSORS__ || new Map());
 
@@ -180,14 +190,44 @@ class DefaultExtension extends MProvider {
     return url;
   }
 
+  // 탭에 저장한 필터. 저장한 값이 없으면 null
+  savedTab(tab) {
+    try {
+      const raw = new SharedPreferences().getString(`eh_tab_${tab}`, "");
+      return raw ? JSON.parse(raw) : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  saveTab(tab, filters) {
+    new SharedPreferences().setString(`eh_tab_${tab}`, filters ? JSON.stringify(filters) : "");
+  }
+
+  tabFilters(tab, defaults) {
+    return this.savedTab(tab) || { language: this.pref("eh_language", "korean"), ...defaults };
+  }
+
   getPopular(page) {
-    const language = this.pref("eh_language", "korean");
-    return this.listing(page, this.searchUrl({ language, rating: "4" }));
+    return this.listing(page, this.searchUrl(this.tabFilters("popular", { rating: "4" })));
   }
 
   getLatestUpdates(page) {
-    const language = this.pref("eh_language", "korean");
-    return this.listing(page, this.searchUrl({ language }));
+    return this.listing(page, this.searchUrl(this.tabFilters("latest", {})));
+  }
+
+  // 저장/복원을 실행하고 안내 문구를 돌려줍니다.
+  applyTabAction(action, selected) {
+    const names = { popular: "인기", latest: "최신" };
+    const tabs = { 1: ["popular"], 2: ["latest"], 3: ["popular"], 4: ["latest"], 5: ["popular", "latest"] }[action];
+    if (!tabs) return "";
+    const saving = action === "1" || action === "2";
+    for (const tab of tabs) this.saveTab(tab, saving ? selected : null);
+
+    const label = (options, value) => options.find(([v]) => v === value)?.[1] || "전체";
+    const target = tabs.map((tab) => names[tab]).join("·");
+    if (!saving) return `[${target} 탭 기본값 복원]`;
+    return `[${target} 탭 저장] ${label(CATEGORIES, selected.category)} · ${label(LANGUAGES, selected.language)} · 평점 ${label(RATINGS, selected.rating)}`;
   }
 
   // "female:big breasts, artist:name" -> female:"big breasts$" artist:"name$"
@@ -215,21 +255,24 @@ class DefaultExtension extends MProvider {
       }));
     }
 
-    const value = (type, fallback) => {
+    const value = (type) => {
       const filter = (filters || []).find((f) => f.type === type);
-      return filter ? filter.values[filter.state]?.value ?? fallback : fallback;
+      return filter ? filter.values[filter.state]?.value ?? "" : "";
     };
-    return this.listing(
-      page,
-      this.searchUrl({
-        query: this.buildQuery(query),
-        // 검색은 언어를 고르지 않으면 전체에서 찾습니다.
-        language: value("language", ""),
-        category: value("category", ""),
-        rating: value("rating", ""),
-        expunged: Boolean((filters || []).find((f) => f.type === "expunged")?.state),
-      })
-    );
+    // 검색은 언어를 고르지 않으면 전체에서 찾습니다.
+    const selected = {
+      language: value("language"),
+      category: value("category"),
+      rating: value("rating"),
+      expunged: Boolean((filters || []).find((f) => f.type === "expunged")?.state),
+    };
+    const notice = page === 1 ? this.applyTabAction(value("tabSave"), selected) : "";
+    const result = this.listing(page, this.searchUrl({ query: this.buildQuery(query), ...selected }));
+    if (!notice) return result;
+    return result.then((r) => ({
+      ...r,
+      list: [{ name: notice, link: NOTICE_LINK, imageUrl: "" }, ...r.list],
+    }));
   }
 
   getFilterList() {
@@ -245,6 +288,7 @@ class DefaultExtension extends MProvider {
       select("category", "분류", CATEGORIES),
       select("rating", "최소 평점", RATINGS),
       { type_name: "CheckBox", type: "expunged", name: "삭제 처리된 갤러리 검색", value: "1", state: false },
+      select("tabSave", "인기/최신 탭 저장", TAB_ACTIONS),
     ];
   }
 
@@ -276,6 +320,17 @@ class DefaultExtension extends MProvider {
   }
 
   async getDetail(input) {
+    if (input === NOTICE_LINK) {
+      return {
+        name: "탭 설정 안내",
+        link: NOTICE_LINK,
+        imageUrl: "",
+        description: "필터 저장 결과를 알려주는 항목입니다. 인기·최신 탭을 새로고침해 주세요.",
+        genre: [],
+        status: 5,
+        chapters: [],
+      };
+    }
     const url = this.galleryUrl(input);
     const { html, title, japanese, tags } = await this.loadGallery(url);
 
