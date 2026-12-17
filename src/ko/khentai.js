@@ -1,11 +1,8 @@
 const mangayomiSources = [
   {
-    id: 1934160801,
     name: "K-Hentai",
-    lang: "ko",
     baseUrl: "https://k-hentai.org",
     version: "1.4.0",
-    isNsfw: true,
   },
 ];
 
@@ -19,7 +16,7 @@ const MAX_OFFSET = 1000000;
 // [내장 차단 필터] 여기에 보고 추가하세요
 // ==========================================
 // 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
-const BLOCKED_CATEGORIES = ["5"];
+const BLOCKED_CATEGORIES = ["5","7","8","9"];
 
 // 1. 갤러리 ID 차단 (예: "123456", "789012")
 const BLOCKED_IDS = [
@@ -49,9 +46,6 @@ const CATEGORIES = [
   ["3", "아티스트 CG"],
   ["4", "게임 CG"],
   ["6", "이미지셋"],
-  ["7", "건전"],
-  ["8", "코스프레"],
-  ["9", "아시아"],
   ["10", "기타"],
   ["11", "비공개"],
 ];
