@@ -1065,7 +1065,6 @@ class DefaultExtension extends MProvider {
                     this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "HeaderFilter", name: "작가 필터: 닉네임, 숫자 ID, 프로필 주소 모두 가능. 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
             { type_name: "TextFilter", type: "author", name: "작가 (Author)", state: "" },
             {
                 type_name: "SelectFilter", type: "tabSave", name: "인기/최신 탭 저장", state: 0,
