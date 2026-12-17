@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.2.1",
+    version: "1.3.0",
   }
 ];
 
@@ -10,6 +10,36 @@ const PX_BASE = "https://www.pixiv.net";
 const PX_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const PX_UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PX_QUALITY = ["thumb_mini", "small", "regular", "original"];
+
+// ==========================================
+// [내장 차단 필터] 여기에 직접 추가하세요 (목록·검색 결과에서 숨김)
+// ==========================================
+// 1. 태그 차단: 태그 이름이 정확히 같으면 숨김 (대소문자·전각/반각 무시). 예: "AI生成", "NTR"
+const BLOCKED_TAGS = ["四肢切断", "ケモノ", "獣人", "メカ", "R-18G", "割礼", "女子割礼", "包茎手術", "四肢切断", "夏五", "インジュナ", "男エロ",
+"創作BL", "カイ潔", "ゲイ"," BL", "scat", "大スカ", "スカトロ", "うんこ", "yaoi", "gay", "HS2", "HoneySelect2", "3D", "3DCG", "ふた×男", "メスケモ", "ふたなり",
+"獣化"
+];
+
+// 2. 작품 ID 차단 (예: "123456")
+const BLOCKED_IDS = [
+    // "123456",
+];
+
+// 3. 제목 / 시리즈 제목에 포함된 단어 차단
+const BLOCKED_TITLES = [
+    // "차단할 단어",
+];
+
+// 4. 작가 닉네임에 포함된 단어 차단
+const BLOCKED_AUTHORS = [
+    // "작가 닉네임",
+];
+
+// 5. 작가 ID 차단 (예: "12345")
+const BLOCKED_USER_IDS = [
+    // "12345",
+];
+// ==========================================
 
 const F = {
     SPECIAL: 1,
@@ -184,11 +214,40 @@ class DefaultExtension extends MProvider {
         }
     }
 
+    _blockedWords(list) {
+        return list.map((x) => this._norm(x).trim()).filter(Boolean);
+    }
+
+    _isBlocked(q) {
+        if (!q) return false;
+        if (BLOCKED_IDS.some((x) => String(x).trim() === String(q.id))) return true;
+        const ad = q.author_details || {};
+        const uid = String(ad.user_id || ad.userId || q.userId || (q.series && q.series.userId) || "");
+        if (uid && BLOCKED_USER_IDS.some((x) => String(x).trim() === uid)) return true;
+
+        const titles = this._norm(q.title) + " " + this._norm(q.series && q.series.title);
+        if (this._blockedWords(BLOCKED_TITLES).some((w) => titles.indexOf(w) >= 0)) return true;
+
+        const author = this._norm(ad.user_name || ad.userName || q.userName);
+        if (author && this._blockedWords(BLOCKED_AUTHORS).some((w) => author.indexOf(w) >= 0)) return true;
+
+        const blockedTags = this._blockedWords(BLOCKED_TAGS);
+        if (blockedTags.length) {
+            const tags = Array.isArray(q.tags) ? q.tags : [];
+            for (const t of tags) {
+                const name = this._norm(t && typeof t === "object" ? (t.tag || t.name) : t);
+                if (name && blockedTags.indexOf(name) >= 0) return true;
+            }
+        }
+        return false;
+    }
+
     _toMangas(list, seen, query) {
         const nq = query ? this._norm(query) : "";
         const out = [];
         for (const q of list) {
             if (!q || q.is_ad_container || !q.id) continue;
+            if (this._isBlocked(q)) continue;
             let s = q.series;
             // 회차 제목만 검색어와 일치하면 시리즈로 묶지 않고 해당 작품을 그대로 보여 줌
             if (s && nq && this._norm(q.title).indexOf(nq) >= 0 && this._norm(s.title).indexOf(nq) < 0) s = null;
@@ -1037,7 +1096,7 @@ class DefaultExtension extends MProvider {
                     this._opt("전체", ""),
                     this._opt("일러스트", "illust"),
                     this._opt("만화", "manga"),
-                    this._opt("움짤", "ugoira"),
+                    this._opt("움짤 (우고이라)", "ugoira"),
                 ],
             },
             {
@@ -1055,7 +1114,7 @@ class DefaultExtension extends MProvider {
                     this._opt("AI 생성 작품 숨기기", "1"),
                 ],
             },
-            { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
+            { type_name: "TextFilter", type: "tags", name: "태그 (공백", state: "" },
             {
                 type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
                 values: [
@@ -1065,7 +1124,7 @@ class DefaultExtension extends MProvider {
                     this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "TextFilter", type: "author", name: "작가 (Author)", state: "" },
+            { type_name: "TextFilter", type: "author", name: "작가", state: "" },
             {
                 type_name: "SelectFilter", type: "tabSave", name: "인기/최신 탭 저장", state: 0,
                 values: [
@@ -1104,4 +1163,4 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-}
+            }
