@@ -2,54 +2,30 @@ const mangayomiSources = [
   {
     id: 1934160801,
     name: "K-Hentai",
+    lang: "ko",
     baseUrl: "https://k-hentai.org",
     version: "1.3.4",
+    isNsfw: true,
   },
 ];
 
 const EH_BASE_URL = "https://e-hentai.org";
-
-// K-Hentai 작품 ID별 E-Hentai 직접 연결 주소
-// 검색 결과에서 찾지 못하는 작품은 이곳에 정확한 갤러리 주소를 추가할 수 있습니다.
-const EH_GALLERY_OVERRIDES = {
-};
+const THUMBS = "https://khentai-t.siam-cdn.net";
 const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
-const THUMBS = "https://khentai-t.siam-cdn.net";
+
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
 
 // ==========================================
-// [내장 차단 필터] 여기에 보고 추가하세요
+// [내장 차단 필터] 필요한 항목만 채워 넣으세요
 // ==========================================
-// 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
 const BLOCKED_CATEGORIES = ["5"];
-
-// 1. 갤러리 ID 차단 (예: "123456", "789012")
-const BLOCKED_IDS = [
-  // "123456",
-];
-
-// 2. 제목 / 원제 포함 단어 차단 (예: "NTR", "ai generated", "샘플")
-const BLOCKED_TITLES = [
-  // "차단할 제목 키워드",
-];
-
-// 3. 태그 차단 (예: "other:ai generated", "female:ntr", "scatology")
-const BLOCKED_TAGS = [
-  // "other:ai generated",
-];
-
-// 4. 작가 / 그룹명 차단 (예: "작가명", "서클명")
-const BLOCKED_AUTHORS = [
-  // "차단할 작가명",
-];
+const BLOCKED_IDS = [];
+const BLOCKED_TITLES = [];
+const BLOCKED_TAGS = [];
+const BLOCKED_AUTHORS = [];
 // ==========================================
-
-// 미성년자 성적 묘사 태그는 설정과 관계없이 항상 차단합니다.
-const MINOR_TAGS = [];
-const hasMinorTag = (tags) =>
-  tags.some((t) => MINOR_TAGS.includes(normalizeTagText(t).split(":").pop().trim()));
 
 const CATEGORIES = [
   ["", "전체"],
@@ -62,7 +38,7 @@ const CATEGORIES = [
   ["8", "코스프레"],
   ["9", "아시아"],
   ["10", "기타"],
-  ["11", "비공개"],  
+  ["11", "비공개"],
 ];
 
 const LANGUAGES = [
@@ -76,7 +52,7 @@ const SORTS = [
   ["id_asc", "오래된순"],
 ];
 
-const normalizeTagText = (tag) =>
+const normalizeTag = (tag) =>
   String(tag || "")
     .toLowerCase()
     .replace(/_/g, " ")
@@ -84,48 +60,44 @@ const normalizeTagText = (tag) =>
     .trim();
 
 const isBlockedId = (id) => {
-  const targetId = String(id || "").trim();
-  if (!targetId) return false;
-  return BLOCKED_IDS.some((x) => String(x || "").trim() === targetId);
+  const target = String(id || "").trim();
+  return Boolean(target) && BLOCKED_IDS.some((x) => String(x || "").trim() === target);
 };
 
 const isBlockedTitle = (...titles) => {
   const keywords = BLOCKED_TITLES.map((k) => String(k || "").trim().toLowerCase()).filter(Boolean);
   if (!keywords.length) return false;
-  const combined = titles
-    .map((t) => String(t || "").toLowerCase())
-    .join(" ");
-  if (!combined.trim()) return false;
-  return keywords.some((kw) => combined.includes(kw));
+  const combined = titles.map((t) => String(t || "").toLowerCase()).join(" ").trim();
+  return Boolean(combined) && keywords.some((kw) => combined.includes(kw));
 };
 
 const isBlockedTag = (tag) => {
-  const normTag = normalizeTagText(tag);
-  if (!normTag) return false;
-  const blockedList = BLOCKED_TAGS.map(normalizeTagText).filter(Boolean);
-  if (!blockedList.length) return false;
+  const norm = normalizeTag(tag);
+  if (!norm) return false;
+  const list = BLOCKED_TAGS.map(normalizeTag).filter(Boolean);
+  if (!list.length) return false;
 
-  const tagValueOnly = normTag.includes(":") ? normTag.split(":").slice(1).join(":").trim() : normTag;
-  return blockedList.some((b) => {
-    const bValueOnly = b.includes(":") ? b.split(":").slice(1).join(":").trim() : b;
-    return normTag === b || tagValueOnly === b || normTag === bValueOnly || normTag.includes(b);
+  const valueOnly = norm.includes(":") ? norm.split(":").slice(1).join(":").trim() : norm;
+  return list.some((b) => {
+    const bValue = b.includes(":") ? b.split(":").slice(1).join(":").trim() : b;
+    return norm === b || valueOnly === b || norm === bValue || norm.includes(b);
   });
 };
 
-const isBlockedAuthor = (authorText) => {
-  const target = String(authorText || "").trim().toLowerCase();
+const isBlockedAuthor = (author) => {
+  const target = String(author || "").trim().toLowerCase();
   if (!target) return false;
-  const blockedAuthors = BLOCKED_AUTHORS.map((a) => String(a || "").trim().toLowerCase()).filter(Boolean);
-  return blockedAuthors.some((ba) => target.includes(ba));
+  return BLOCKED_AUTHORS
+    .map((a) => String(a || "").trim().toLowerCase())
+    .filter(Boolean)
+    .some((ba) => target.includes(ba));
 };
 
-const isBlockedEntry = ({ id = "", title = "", titleJpn = "", author = "", tags = [] } = {}) => {
-  if (isBlockedId(id)) return true;
-  if (isBlockedTitle(title, titleJpn)) return true;
-  if (isBlockedAuthor(author)) return true;
-  if (Array.isArray(tags) && tags.some((t) => isBlockedTag(t))) return true;
-  return false;
-};
+const isBlockedEntry = ({ id = "", title = "", titleJpn = "", author = "", tags = [] } = {}) =>
+  isBlockedId(id) ||
+  isBlockedTitle(title, titleJpn) ||
+  isBlockedAuthor(author) ||
+  (Array.isArray(tags) && tags.some(isBlockedTag));
 
 const selectFilter = (type, name, values) => ({
   type_name: "SelectFilter",
@@ -139,76 +111,40 @@ const selectFilter = (type, name, values) => ({
   })),
 });
 
-const flattenFilters = (raw) => {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === "object") return Object.values(raw);
-  return [];
-};
-
-const getSelectedFilterValue = (filters, type) => {
-  const list = flattenFilters(filters);
+const getFilterValue = (filters, type) => {
+  const list = Array.isArray(filters)
+    ? filters
+    : filters && typeof filters === "object"
+      ? Object.values(filters)
+      : [];
   const found = list.find((item) => item && (item.type === type || item.name === type));
   if (!found) return "";
 
   const vals = Array.isArray(found.values) ? found.values : [];
-  const rawState = found.state !== undefined && found.state !== null ? found.state : found.value;
-
-  if (rawState && typeof rawState === "object") {
-    if ("value" in rawState) return String(rawState.value ?? "");
-    if ("name" in rawState && vals.length) {
-      const foundByName = vals.find((v) => v && typeof v === "object" && v.name === rawState.name);
-      if (foundByName && "value" in foundByName) return String(foundByName.value ?? "");
-    }
+  const state = found.state ?? found.value;
+  if (state && typeof state === "object" && "value" in state) {
+    return String(state.value ?? "");
   }
-
-  if (vals.length) {
-    const idx = Number(rawState);
-    if (Number.isInteger(idx) && idx >= 0 && idx < vals.length) {
-      const opt = vals[idx];
-      if (opt && typeof opt === "object" && "value" in opt) return String(opt.value ?? "");
-      return String(opt ?? "");
-    }
-    if (typeof rawState === "string" && rawState !== "") {
-      const foundOpt = vals.find((v) =>
-        v && typeof v === "object"
-          ? String(v.value) === rawState || String(v.name) === rawState
-          : String(v) === rawState
-      );
-      if (foundOpt) {
-        return typeof foundOpt === "object" && "value" in foundOpt
-          ? String(foundOpt.value ?? "")
-          : String(foundOpt);
-      }
-    }
+  const idx = Number(state);
+  if (Number.isInteger(idx) && idx >= 0 && idx < vals.length) {
+    const opt = vals[idx];
+    return typeof opt === "object" && opt && "value" in opt ? String(opt.value ?? "") : String(opt ?? "");
   }
-
-  return rawState !== undefined && rawState !== null ? String(rawState) : "";
+  return state != null ? String(state) : "";
 };
 
-const getCategoryLabel = (categoryId) =>
-  CATEGORIES.find(([id]) => String(id) === String(categoryId))?.[1] || (categoryId || "전체");
+const getCategoryLabel = (id) =>
+  CATEGORIES.find(([catId]) => String(catId) === String(id))?.[1] || id || "전체";
 
-const getLanguageLabel = (langValue) =>
-  LANGUAGES.find(([val]) => String(val) === String(langValue))?.[1] || (langValue || "전체");
+const normalizeSearchQuery = (raw) =>
+  String(raw || "")
+    .trim()
+    .replace(
+      /(-?[a-z]+:)\s*([^:\s]+(?:\s+[^:\s]+)*)(?=\s+-?[a-z]+:|$)/gi,
+      (_m, ns, val) => `${ns}${val.trim().replace(/\s+/g, "_")}`
+    );
 
-const normalizeSearchQuery = (raw) => {
-  const text = String(raw || "").trim();
-  if (!text) return "";
-  return text.replace(
-    /(-?[a-z]+:)\s*([^:\s]+(?:\s+[^:\s]+)*)(?=\s+-?[a-z]+:|$)/gi,
-    (_match, namespace, value) => `${namespace}${value.trim().replace(/\s+/g, "_")}`
-  );
-};
-
-const cleanTitleForSearch = (title) =>
-  String(title || "")
-    .replace(/\[[^\]]*\]|\([^)]*\)|（[^）]*）|\{[^}]*\}|【[^】]*】|「[^」]*」|『[^』]*』/g, " ")
-    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const decodeHtmlText = (value) =>
+const decodeHtml = (value) =>
   String(value || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;|&#160;/gi, " ")
@@ -225,120 +161,33 @@ const decodeHtmlText = (value) =>
 const is404Error = (err) => {
   if (!err) return false;
   const code = Number(err.statusCode ?? err.status ?? err.code ?? 0);
-  if (code === 404) return true;
-  const message = String(err.message || err);
-  return /\b404\b|not found/i.test(message);
+  return code === 404 || /\b404\b|not found/i.test(String(err.message || err));
 };
 
-const GLOBAL_TITLE_CACHE =
-  (globalThis.__KH_TITLE_CACHE__ = globalThis.__KH_TITLE_CACHE__ || new Map());
-const GLOBAL_TOKEN_CACHE =
-  (globalThis.__KH_TOKEN_CACHE__ = globalThis.__KH_TOKEN_CACHE__ || new Map());
-const GLOBAL_EH_CACHE =
-  (globalThis.__KH_EH_CACHE__ = globalThis.__KH_EH_CACHE__ || new Map());
+const TITLE_CACHE = (globalThis.__KH_TITLE_CACHE__ = globalThis.__KH_TITLE_CACHE__ || new Map());
+const TOKEN_CACHE = (globalThis.__KH_TOKEN_CACHE__ = globalThis.__KH_TOKEN_CACHE__ || new Map());
+const EH_CACHE = (globalThis.__KH_EH_CACHE__ = globalThis.__KH_EH_CACHE__ || new Map());
 
 class DefaultExtension extends MProvider {
-  constructor() {
-    super();
-    this._memPref = {};
-  }
-
   get supportsLatest() {
     return true;
   }
 
-  get sourceKey() {
-    return String(this.source?.id || "1934160801");
-  }
-
   get client() {
-    return (
-      this._client ||
-      (this._client = new Client({ timeout: 25, connectTimeout: 8 }))
-    );
+    return this._client || (this._client = new Client({ timeout: 25, connectTimeout: 8 }));
   }
 
-  getPref(key) {
+  pref(key, fallback = "") {
     try {
-      const sp = new SharedPreferences();
-      let val;
-      if (typeof sp.getString === "function") {
-        val = sp.getString(key, "");
-      }
-      if ((val === null || val === undefined || val === "") && typeof sp.get === "function") {
-        val = sp.get(key);
-      }
-      if (val !== null && val !== undefined && String(val).trim() !== "") {
-        return String(val).trim();
-      }
-    } catch (_err) {}
-    return Object.prototype.hasOwnProperty.call(this._memPref, key)
-      ? String(this._memPref[key] ?? "").trim()
-      : "";
-  }
-
-  setPref(key, val) {
-    const str = String(val ?? "");
-    this._memPref[key] = str;
-    try {
-      const sp = new SharedPreferences();
-      if (typeof sp.setString === "function") {
-        sp.setString(key, str);
-      }
-      if (typeof sp.set === "function") {
-        sp.set(key, str);
-      }
-    } catch (_err) {}
-  }
-
-  _decodeSavedValue(raw, fallback = "") {
-    if (raw === undefined || raw === null || raw === "") return fallback;
-    if (raw === "__ALL__") return "";
-    return raw;
-  }
-
-  _encodeSavedValue(val) {
-    return val === "" ? "__ALL__" : String(val);
-  }
-
-  get tabParams() {
-    const category = this._decodeSavedValue(
-      this.getPref(`latestCategory_${this.sourceKey}`),
-      ""
-    );
-    const popularCategory = this._decodeSavedValue(
-      this.getPref(`popularCategory_${this.sourceKey}`),
-      ""
-    );
-    const language = this._decodeSavedValue(
-      this.getPref(`latestLanguage_${this.sourceKey}`),
-      ""
-    );
-    const popularLanguage = this._decodeSavedValue(
-      this.getPref(`popularLanguage_${this.sourceKey}`),
-      ""
-    );
-    const sort = this._decodeSavedValue(
-      this.getPref(`latestSort_${this.sourceKey}`),
-      "id_desc"
-    ) || "id_desc";
-    const popularSort = this._decodeSavedValue(
-      this.getPref(`popularSort_${this.sourceKey}`),
-      "popular"
-    ) || "popular";
-
-    return {
-      category,
-      popularCategory,
-      language,
-      popularLanguage,
-      sort,
-      popularSort,
-    };
+      const val = new SharedPreferences().get(key);
+      return val === undefined || val === null ? fallback : String(val).trim();
+    } catch (_err) {
+      return fallback;
+    }
   }
 
   get baseUrl() {
-    const customUrl = this.getPref("base_url").replace(/\/+$/, "");
+    const customUrl = this.pref("base_url").replace(/\/+$/, "");
     if (!customUrl) return this.source.baseUrl;
     if (!/^https?:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(customUrl)) {
       throw new Error("http:// 또는 https://로 시작하는 사이트 주소를 입력해 주세요.");
@@ -386,32 +235,23 @@ class DefaultExtension extends MProvider {
     }
 
     let titleHint = "";
-    if (queryPart) {
-      const titleMatch = /(?:^|&)title=([^&]*)/.exec(queryPart);
-      if (titleMatch) {
-        try {
-          titleHint = decodeURIComponent(titleMatch[1].replace(/\+/g, " "));
-        } catch (_err) {
-          titleHint = titleMatch[1];
-        }
+    const titleMatch = /(?:^|&)title=([^&]*)/.exec(queryPart);
+    if (titleMatch) {
+      try {
+        titleHint = decodeURIComponent(titleMatch[1].replace(/\+/g, " "));
+      } catch (_err) {
+        titleHint = titleMatch[1];
       }
     }
 
     const id = match[1];
-    if (titleHint) {
-      GLOBAL_TITLE_CACHE.set(id, titleHint);
-    }
+    if (titleHint) TITLE_CACHE.set(id, titleHint);
 
     return {
       kind: "kh",
       id,
-      titleHint: titleHint || GLOBAL_TITLE_CACHE.get(id) || "",
+      titleHint: titleHint || TITLE_CACHE.get(id) || "",
     };
-  }
-
-  id(input) {
-    const target = this.parseTarget(input);
-    return target.kind === "eh" ? `eh:${target.gid}:${target.token}` : target.id;
   }
 
   async fetch(pathOrUrl, accept, customBase, referer) {
@@ -459,7 +299,7 @@ class DefaultExtension extends MProvider {
       : String(item.thumb || "");
   }
 
-  async listing(page, params, notice = "") {
+  async listing(page, params) {
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new Error("올바른 페이지 번호가 아닙니다.");
     }
@@ -476,9 +316,7 @@ class DefaultExtension extends MProvider {
 
     let items;
     try {
-      items = JSON.parse(
-        await this.fetch(`/ajax/search?${queryString}`, "application/json")
-      );
+      items = JSON.parse(await this.fetch(`/ajax/search?${queryString}`, "application/json"));
     } catch (err) {
       throw err instanceof SyntaxError
         ? new Error("목록 형식이 올바르지 않습니다. 한국 밖에서는 열리지 않는 사이트입니다.")
@@ -489,52 +327,33 @@ class DefaultExtension extends MProvider {
       throw new Error("목록 형식이 올바르지 않습니다.");
     }
 
-    const map = new Map();
-    if (notice) {
-      map.set("__notice__", {
-        name: notice,
-        link: "/r/0",
-        imageUrl: "",
-      });
-    }
-
+    const list = [];
     const seenIds = new Set();
+
     for (const item of items) {
       const id = String(item?.id || "");
       const rawTitle = String(item?.title || item?.title_jpn || "").trim();
       const jpnTitle = String(item?.title_jpn || "").trim();
-      if (/^\d+$/.test(id) && rawTitle) {
-        GLOBAL_TITLE_CACHE.set(id, rawTitle);
-      }
 
-      // 목록에 E-Hentai 토큰이 있으면 저장해 두고 바로 연결에 씁니다.
-      if (/^[a-f0-9]{10}$/i.test(String(item?.token || ""))) {
-        GLOBAL_TOKEN_CACHE.set(id, String(item.token));
-      }
-
-      if (BLOCKED_CATEGORIES.includes(String(item?.category ?? ""))) {
-        continue;
-      }
+      if (/^\d+$/.test(id) && rawTitle) TITLE_CACHE.set(id, rawTitle);
+      if (/^[a-f0-9]{10}$/i.test(String(item?.token || ""))) TOKEN_CACHE.set(id, String(item.token));
+      if (BLOCKED_CATEGORIES.includes(String(item?.category ?? ""))) continue;
 
       const itemTags = (Array.isArray(item?.tags) ? item.tags : []).map((t) =>
         Array.isArray(t?.tag) ? t.tag.join(":") : String(t)
       );
-      if (hasMinorTag(itemTags) || isBlockedEntry({ id, title: rawTitle, titleJpn: jpnTitle, tags: itemTags })) {
-        continue;
-      }
+      if (isBlockedEntry({ id, title: rawTitle, titleJpn: jpnTitle, tags: itemTags })) continue;
 
-      const displayName = rawTitle || (id ? `갤러리 ${id}` : "");
-      if (/^\d+$/.test(id) && !seenIds.has(id) && !map.has(`/r/${id}`)) {
+      if (/^\d+$/.test(id) && !seenIds.has(id)) {
         seenIds.add(id);
-        map.set(`/r/${id}`, {
-          name: displayName,
+        list.push({
+          name: rawTitle || `갤러리 ${id}`,
           link: `/r/${id}`,
           imageUrl: this.thumbnail(item),
         });
       }
     }
 
-    const list = [...map.values()];
     return {
       list,
       hasNextPage: items.length > 0 && offset + PAGE_SIZE <= MAX_OFFSET,
@@ -542,93 +361,29 @@ class DefaultExtension extends MProvider {
   }
 
   getPopular(page) {
-    const tp = this.tabParams;
-    const rawQuery = normalizeSearchQuery("");
-    const query =
-      tp.popularLanguage && !/(?:^|\s)-?language:/i.test(rawQuery)
-        ? `language:${tp.popularLanguage}`
-        : rawQuery;
-
-    return this.listing(page, {
-      search: query,
-      categories: tp.popularCategory,
-      sort: tp.popularSort || "popular",
-    });
+    return this.listing(page, { search: "", categories: "", sort: "popular" });
   }
 
   getLatestUpdates(page) {
-    const tp = this.tabParams;
-    const rawQuery = normalizeSearchQuery("");
-    const query =
-      tp.language && !/(?:^|\s)-?language:/i.test(rawQuery)
-        ? `language:${tp.language}`
-        : rawQuery;
-
-    return this.listing(page, {
-      search: query,
-      categories: tp.category,
-      sort: tp.sort || "id_desc",
-    });
+    return this.listing(page, { search: "", categories: "", sort: "id_desc" });
   }
 
   search(query, page, filters) {
     const normalizedQuery = normalizeSearchQuery(query);
-    const selectedCategory = getSelectedFilterValue(filters, "category");
-    const selectedLang = getSelectedFilterValue(filters, "language");
-    const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
-    const action = getSelectedFilterValue(filters, "tabSave") || "0";
-
-    let notice = "";
-    if (page === 1 && filters) {
-      const catLabel = getCategoryLabel(selectedCategory);
-      const langLabel = getLanguageLabel(selectedLang);
-      const summary = `${catLabel} · ${langLabel} · ${effectiveSort}`;
-
-      if (action === "1") {
-        this.setPref(`popularCategory_${this.sourceKey}`, this._encodeSavedValue(selectedCategory));
-        this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(selectedLang));
-        this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
-        notice = `[인기 탭 저장] ${summary}`;
-      } else if (action === "2") {
-        this.setPref(`latestCategory_${this.sourceKey}`, this._encodeSavedValue(selectedCategory));
-        this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(selectedLang));
-        this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
-        notice = `[최신 탭 저장] ${summary}`;
-      } else if (action === "3") {
-        this.setPref(`popularCategory_${this.sourceKey}`, "");
-        this.setPref(`popularLanguage_${this.sourceKey}`, "");
-        this.setPref(`popularSort_${this.sourceKey}`, "");
-        notice = "[인기 탭 기본값 복원]";
-      } else if (action === "4") {
-        this.setPref(`latestCategory_${this.sourceKey}`, "");
-        this.setPref(`latestLanguage_${this.sourceKey}`, "");
-        this.setPref(`latestSort_${this.sourceKey}`, "");
-        notice = "[최신 탭 기본값 복원]";
-      } else if (action === "5") {
-        this.setPref(`popularCategory_${this.sourceKey}`, "");
-        this.setPref(`popularLanguage_${this.sourceKey}`, "");
-        this.setPref(`popularSort_${this.sourceKey}`, "");
-        this.setPref(`latestCategory_${this.sourceKey}`, "");
-        this.setPref(`latestLanguage_${this.sourceKey}`, "");
-        this.setPref(`latestSort_${this.sourceKey}`, "");
-        notice = "[두 탭 모두 기본값 복원]";
-      }
-    }
+    const selectedCategory = getFilterValue(filters, "category");
+    const selectedLang = getFilterValue(filters, "language");
+    const effectiveSort = getFilterValue(filters, "sort") || "id_desc";
 
     const finalQuery =
       selectedLang && !/(?:^|\s)-?language:/i.test(normalizedQuery)
         ? [normalizedQuery, `language:${selectedLang}`].filter(Boolean).join(" ")
         : normalizedQuery;
 
-    return this.listing(
-      page,
-      {
-        search: finalQuery,
-        categories: selectedCategory,
-        sort: effectiveSort,
-      },
-      notice
-    );
+    return this.listing(page, {
+      search: finalQuery,
+      categories: selectedCategory,
+      sort: effectiveSort,
+    });
   }
 
   getFilterList() {
@@ -636,55 +391,31 @@ class DefaultExtension extends MProvider {
       selectFilter("sort", "정렬", SORTS),
       selectFilter("category", "분류", CATEGORIES),
       selectFilter("language", "언어", LANGUAGES),
-      selectFilter("tabSave", "인기/최신 탭 저장", [
-        ["0", "저장하지 않음"],
-        ["1", "선택한 필터를 인기 탭에 저장"],
-        ["2", "선택한 필터를 최신 탭에 저장"],
-        ["3", "인기 탭 기본값 복원"],
-        ["4", "최신 탭 기본값 복원"],
-        ["5", "두 탭 모두 기본값 복원"],
-      ]),
     ];
   }
 
   extractTitleFrom404Body(body) {
     if (!body) return "";
-    const h1Match = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(body);
-    if (h1Match) {
-      const text = h1Match[1].replace(/<[^>]+>/g, "").trim();
-      if (text && !/404|not found/i.test(text)) return text;
-    }
-    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
-    if (titleMatch) {
-      const text = titleMatch[1].replace(/<[^>]+>/g, "").trim();
-      if (text && !/404|not found/i.test(text)) return text;
-    }
-    return "";
+    const match = /<h1[^>]*>([\s\S]*?)<\/h1>|<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
+    const text = decodeHtml(match?.[1] || match?.[2] || "");
+    return text && !/404|not found/i.test(text) ? text : "";
   }
 
-  // K-Hentai 작품 ID는 E-Hentai 갤러리 ID와 같으므로, 제목이 아니라 ID로 찾습니다.
   async findEHentaiGallery(kId, title, khBody = "") {
-    if (GLOBAL_EH_CACHE.has(kId)) return GLOBAL_EH_CACHE.get(kId);
+    if (EH_CACHE.has(kId)) return EH_CACHE.get(kId);
 
     const done = (token) => {
       const found = { gid: kId, token };
-      GLOBAL_EH_CACHE.set(kId, found);
+      EH_CACHE.set(kId, found);
       return found;
     };
 
-    const override = /\/g\/\d+\/([a-z0-9]+)/i.exec(
-      (typeof EH_GALLERY_OVERRIDES !== "undefined" && EH_GALLERY_OVERRIDES[kId]) || ""
-    );
-    if (override) return done(override[1]);
-    if (GLOBAL_TOKEN_CACHE.has(kId)) return done(GLOBAL_TOKEN_CACHE.get(kId));
+    if (TOKEN_CACHE.has(kId)) return done(TOKEN_CACHE.get(kId));
 
-    // K-Hentai 404 화면에 E-Hentai 링크가 있으면 그대로 씁니다. (최신작은 E-Hentai 검색에 늦게 반영됩니다)
     const linked = new RegExp(`\\\\?/g\\\\?/${kId}\\\\?/([a-f0-9]{10})`, "i").exec(khBody);
     if (linked) return done(linked[1]);
 
-    // f_sh: 삭제 처리(expunged)된 갤러리 포함, f_sf*: 기본 필터 해제
     const options = "advsearch=1&f_sfl=on&f_sfu=on&f_sft=on";
-    // 1순위: next=ID+1 목록의 첫 항목이 해당 ID입니다. 2순위: 원제 검색.
     const queries = [`next=${Number(kId) + 1}&${options}`];
     const core = String(title || "")
       .replace(/\[[^\]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】/g, " ")
@@ -693,8 +424,6 @@ class DefaultExtension extends MProvider {
     if (core) queries.push(`f_search=${encodeURIComponent(core)}&${options}`);
 
     const linkRegex = new RegExp(`/g/${kId}/([a-f0-9]{10})`, "i");
-    let lastError = "";
-    // 일반 갤러리를 먼저 찾고, 없으면 삭제 처리(expunged)된 갤러리를 찾습니다.
     for (const q of [...queries, ...queries.map((x) => `${x}&f_sh=on`)]) {
       try {
         const html = await this.fetch(
@@ -705,14 +434,10 @@ class DefaultExtension extends MProvider {
         );
         const match = linkRegex.exec(html);
         if (match) return done(match[1]);
-      } catch (err) {
-        lastError = String(err?.message || err);
-      }
+      } catch (_err) {}
     }
 
-    throw new Error(
-      `E-Hentai에서 ID ${kId} 갤러리를 찾지 못했습니다. K-Hentai 화면에도 링크가 없습니다.${lastError ? ` (${lastError})` : ""}`
-    );
+    throw new Error(`E-Hentai에서 ID ${kId} 갤러리를 찾지 못했습니다.`);
   }
 
   async getEHentaiGalleryData(gid, token) {
@@ -724,31 +449,22 @@ class DefaultExtension extends MProvider {
       `${EH_BASE_URL}/`
     );
 
-    const tagMatches = [...firstHtml.matchAll(/id=["']td_([^"']+)["']/gi)];
-    const tags = tagMatches.map((m) => {
+    const tags = [...firstHtml.matchAll(/id=["']td_([^"']+)["']/gi)].map((m) => {
       const parts = m[1].split(":");
       const name = parts.pop().replace(/_/g, " ");
       return { tag: [parts.join(":") || "other", name] };
     });
     this.assertAllowed(tags);
 
-    const extractPageUrls = (html) => {
-      const matches = [
+    const extractPageUrls = (html) =>
+      [
         ...String(html || "").matchAll(
           /href=["']((?:(?:https?:)?\/\/(?:www\.)?e-hentai\.org)?\/s\/[a-z0-9]+\/\d+-\d+)["']/gi
         ),
-      ];
-      return matches.map((m) =>
-        /^https?:\/\//i.test(m[1]) ? m[1] : `${EH_BASE_URL}${m[1]}`
-      );
-    };
+      ].map((m) => (/^https?:\/\//i.test(m[1]) ? m[1] : `${EH_BASE_URL}${m[1]}`));
 
     const lengthMatch = /([\d,]+)\s*pages/i.exec(firstHtml);
-    const totalPages = lengthMatch
-      ? Number(lengthMatch[1].replace(/,/g, ""))
-      : undefined;
-
-    // 인덱스 한 쪽을 한 회차로 씁니다. 한 쪽의 장수는 E-Hentai 설정에 따라 다릅니다.
+    const totalPages = lengthMatch ? Number(lengthMatch[1].replace(/,/g, "")) : undefined;
     const pageUrls = [...new Set(extractPageUrls(firstHtml))];
     const shown = /Showing\s+[\d,]+\s*-\s*([\d,]+)\s+of\s+([\d,]+)/i.exec(firstHtml);
     const perPart = shown ? Number(shown[1].replace(/,/g, "")) : pageUrls.length || 20;
@@ -766,8 +482,8 @@ class DefaultExtension extends MProvider {
       _perPart: perPart,
       _extract: extractPageUrls,
       id: gid,
-      title: titleMatch ? decodeHtmlText(titleMatch[1]) : `E-Hentai ${gid}`,
-      title_jpn: jpnMatch ? decodeHtmlText(jpnMatch[1]) : "",
+      title: titleMatch ? decodeHtml(titleMatch[1]) : `E-Hentai ${gid}`,
+      title_jpn: jpnMatch ? decodeHtml(jpnMatch[1]) : "",
       thumb: thumbMatch ? thumbMatch[1].trim() : "",
       filecount: (shown ? Number(shown[2].replace(/,/g, "")) : totalPages) || pageUrls.length || undefined,
       tags,
@@ -778,15 +494,9 @@ class DefaultExtension extends MProvider {
     const names = (Array.isArray(tags) ? tags : []).map((t) =>
       Array.isArray(t?.tag) ? t.tag.join(":") : String(t)
     );
-    if (hasMinorTag(names) || names.some(isBlockedTag)) {
+    if (names.some(isBlockedTag)) {
       throw new Error("차단 필터에 의해 숨겨진 항목입니다.");
     }
-  }
-
-  async gallery(input) {
-    const data = await this.loadGallery(input);
-    this.assertAllowed(data.tags);
-    return data;
   }
 
   async loadGallery(input) {
@@ -800,9 +510,7 @@ class DefaultExtension extends MProvider {
       const html = await this.fetch(`/r/${idStr}`, "text/html,*/*;q=0.8");
       const startIdx = html.indexOf("const gallery = {");
       if (startIdx < 0) {
-        throw new Error(
-          "갤러리 정보를 찾지 못했습니다. WebView에서 페이지를 확인해 주세요."
-        );
+        throw new Error("갤러리 정보를 찾지 못했습니다. WebView에서 페이지를 확인해 주세요.");
       }
 
       let braceDepth = 0;
@@ -817,28 +525,30 @@ class DefaultExtension extends MProvider {
         } else if ("{" === ch) {
           braceDepth++;
         } else if ("}" === ch && 0 === --braceDepth) {
-          try {
-            return JSON.parse(html.slice(startIdx + 16, i + 1));
-          } catch (_err) {
-            break;
-          }
+          return JSON.parse(html.slice(startIdx + 16, i + 1));
         }
       }
 
       throw new Error("갤러리 정보 형식이 올바르지 않습니다.");
     } catch (err) {
       if (is404Error(err)) {
-        const bodyTitle = this.extractTitleFrom404Body(err?.body);
         const hint =
-          target.titleHint || GLOBAL_TITLE_CACHE.get(idStr) || bodyTitle || "";
-        if (hint) GLOBAL_TITLE_CACHE.set(idStr, hint);
-
-        return this.findEHentaiGallery(idStr, hint, err?.body).then((found) =>
-          this.getEHentaiGalleryData(found.gid, found.token)
-        );
+          target.titleHint ||
+          TITLE_CACHE.get(idStr) ||
+          this.extractTitleFrom404Body(err?.body) ||
+          "";
+        if (hint) TITLE_CACHE.set(idStr, hint);
+        const found = await this.findEHentaiGallery(idStr, hint, err?.body);
+        return this.getEHentaiGalleryData(found.gid, found.token);
       }
       throw err;
     }
+  }
+
+  async gallery(input) {
+    const data = await this.loadGallery(input);
+    this.assertAllowed(data.tags);
+    return data;
   }
 
   async getDetail(input) {
@@ -851,18 +561,13 @@ class DefaultExtension extends MProvider {
       .filter((pair) => pair.length === 2);
 
     const pickTagValues = (ns) =>
-      parsedTags
-        .filter(([key]) => key === ns)
-        .map(([, val]) => val.replace(/_/g, " "));
+      parsedTags.filter(([key]) => key === ns).map(([, val]) => val.replace(/_/g, " "));
 
     const authorText = [...pickTagValues("artist"), ...pickTagValues("group")].join(", ");
     const rawGenres = [
       ...new Set(
         parsedTags
-          .filter(
-            ([ns]) =>
-              !["artist", "group", "language", "parody", "character"].includes(ns)
-          )
+          .filter(([ns]) => !["artist", "group", "language", "parody", "character"].includes(ns))
           .map(([ns, val]) => `${ns}:${val.replace(/_/g, " ")}`)
       ),
     ];
@@ -879,7 +584,6 @@ class DefaultExtension extends MProvider {
       throw new Error("차단 필터에 의해 숨겨진 항목입니다.");
     }
 
-    const filteredGenres = rawGenres.filter((g) => !isBlockedTag(g));
     const postedMs = 1000 * Number(data.posted);
     const catLabel = getCategoryLabel(data.category);
 
@@ -900,19 +604,21 @@ class DefaultExtension extends MProvider {
       ]
         .filter(Boolean)
         .join("\n"),
-      genre: filteredGenres,
+      genre: rawGenres.filter((g) => !isBlockedTag(g)),
       status: 1,
-      chapters: data._source === "e-hentai" ? this.ehChapters(data) : [
-        {
-          name: data.filecount ? `읽기 (${data.filecount}P)` : "읽기",
-          url: data._galleryUrl || `/r/${id}`,
-          dateUpload: Number.isFinite(postedMs) && postedMs > 0 ? String(postedMs) : null,
-        },
-      ],
+      chapters:
+        data._source === "e-hentai"
+          ? this.ehChapters(data)
+          : [
+              {
+                name: data.filecount ? `읽기 (${data.filecount}P)` : "읽기",
+                url: data._galleryUrl || `/r/${id}`,
+                dateUpload: Number.isFinite(postedMs) && postedMs > 0 ? String(postedMs) : null,
+              },
+            ],
     };
   }
 
-  // 앱은 위쪽을 최신 회차로 보므로 뒤 묶음부터 반환합니다.
   ehChapters(data) {
     const total = Number(data.filecount) || data._pageUrls.length;
     const size = data._perPart;
@@ -928,7 +634,7 @@ class DefaultExtension extends MProvider {
     const html = await this.fetch(pageUrl, "text/html,*/*;q=0.8", EH_BASE_URL, galleryUrl);
     const tag = /<img\b[^>]*\bid=["']img["'][^>]*>/i.exec(html);
     const src = tag && /\bsrc=["']([^"']+)["']/i.exec(tag[0]);
-    const url = src ? decodeHtmlText(src[1]) : "";
+    const url = src ? decodeHtml(src[1]) : "";
     if (/\/509s?\.gif/i.test(url)) {
       throw new Error("E-Hentai 이미지 조회 한도를 넘었습니다. 몇 시간 뒤에 다시 시도해 주세요.");
     }
@@ -945,14 +651,19 @@ class DefaultExtension extends MProvider {
       const part = this.parseTarget(input).part || 0;
       const pageUrls = part
         ? data._extract(
-            await this.fetch(`${data._galleryUrl}?p=${part}`, "text/html,*/*;q=0.8", EH_BASE_URL, data._galleryUrl)
+            await this.fetch(
+              `${data._galleryUrl}?p=${part}`,
+              "text/html,*/*;q=0.8",
+              EH_BASE_URL,
+              data._galleryUrl
+            )
           )
         : data._pageUrls;
       const unique = [...new Set(pageUrls)];
       if (!unique.length) {
         throw new Error("E-Hentai에서 이 회차의 페이지를 찾지 못했습니다.");
       }
-      // 3장씩 동시에 가져와서 순서대로 담습니다.
+
       const images = [];
       for (let i = 0; i < unique.length; i += 3) {
         images.push(
@@ -969,9 +680,7 @@ class DefaultExtension extends MProvider {
       .filter((url) => /^https?:\/\//.test(url));
 
     if (!files.length) {
-      throw new Error(
-        "갤러리에서 이미지를 찾지 못했습니다. WebView에서 페이지를 확인해 주세요."
-      );
+      throw new Error("갤러리에서 이미지를 찾지 못했습니다. WebView에서 페이지를 확인해 주세요.");
     }
 
     return files.map((url) => ({ url, headers: this.getHeaders() }));
