@@ -1,16 +1,9 @@
 const mangayomiSources = [
   {
-    id: 912604387,
     name: "E-Hentai",
     lang: "ko",
     baseUrl: "https://e-hentai.org",
-    apiUrl: "",
-    iconUrl: "https://e-hentai.org/favicon.ico",
     version: "1.3.0",
-    sourceCodeLanguage: 1,
-    itemType: 0,
-    isManga: true,
-    isNsfw: true,
   },
 ];
 
@@ -18,11 +11,10 @@ const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
 
 const LANGUAGES = [
-  ["korean", "한국어"],
   ["", "전체"],
+  ["korean", "한국어"],
   ["japanese", "일본어"],
   ["english", "영어"],
-  ["chinese", "중국어"],
 ];
 
 // f_cats는 "제외할" 분류의 비트 합입니다. 전체 = 1023.
@@ -33,9 +25,6 @@ const CATEGORIES = [
   ["8", "아티스트 CG"],
   ["16", "게임 CG"],
   ["32", "이미지셋"],
-  ["64", "코스프레"],
-  ["128", "아시아"],
-  ["256", "건전"],
   ["1", "기타"],
 ];
 
