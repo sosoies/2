@@ -16,7 +16,7 @@ const MAX_OFFSET = 1000000;
 // [내장 차단 필터] 여기에 보고 추가하세요
 // ==========================================
 // 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
-const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9"];
+const BLOCKED_CATEGORIES = ["4","5","7","8","9"];
 
 // 1. 갤러리 ID 차단 (예: "123456", "789012")
 const BLOCKED_IDS = [
@@ -30,28 +30,10 @@ const BLOCKED_TITLES = [
 
 // 3. 태그 차단 (예: "other:ai generated", "female:ntr", "scatology")
 const BLOCKED_TAGS = [
-  "male:yaoi",
-  "male:males only",
-  "male:furry",
-  "female:furry",
-  "female:insect_girl",
-  "female:insect",
-  "male:amputee",
-  "female:amputee",
-  "male:guro",
-  "female:guro",
-  "male:snuff",
-  "female:snuff",
-  "male:scat",
-  "female:scat",
-  "male:necrophilia",
-  "female:necrophilia",
-  "female:robot",
-  "female:goblin",
-  "male:goblin",
-  "female:shemale",
-  "female:bbw",
-  "male:pegging",
+  "male:yaoi","male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
+  "male:amputee", "female:amputee", "male:guro", "female:guro", "male:snuff", "female:snuff", "male:scat",
+  "female:scat", "male:necrophilia", "female:necrophilia", "female:robot", "female:goblin", "male:goblin",
+  "female:shemale","female:bbw","male:pegging"
   // "other:ai generated",
 ];
 
@@ -210,36 +192,6 @@ const normalizeSearchQuery = (raw) => {
     /(-?[a-z]+:)\s*([^:\s]+(?:\s+[^:\s]+)*)(?=\s+-?[a-z]+:|$)/gi,
     (_match, namespace, value) => `${namespace}${value.trim().replace(/\s+/g, "_")}`
   );
-};
-
-// 접두사 없는 일반 검색어/태그를 male:<tag> 및 female:<tag> 모두 포함하도록 확장
-const expandSearchQuery = (raw) => {
-  const text = String(raw || "").trim();
-  if (!text) return "";
-
-  const tokens = text.match(/-?[a-z]+:\S+|"[^"]+"|\S+/gi) || [];
-  return tokens
-    .map((token) => {
-      const trimmed = token.trim();
-      if (!trimmed) return "";
-
-      // 이미 네임스페이스(male:, female:, language: 등)가 붙은 경우 그대로 유지
-      if (/^-?[a-z]+:/i.test(trimmed)) {
-        return trimmed;
-      }
-
-      // 논리 연산자나 따옴표 표현식인 경우 그대로 유지
-      if (/^(AND|OR|NOT)$/i.test(trimmed) || /^".*"$/.test(trimmed)) {
-        return trimmed;
-      }
-
-      const tagVal = trimmed.replace(/_/g, " ").replace(/\s+/g, "_").trim();
-      if (!tagVal) return trimmed;
-
-      return `(male:${tagVal} OR female:${tagVal})`;
-    })
-    .filter(Boolean)
-    .join(" ");
 };
 
 const is404Error = (err) => {
@@ -535,7 +487,6 @@ class DefaultExtension extends MProvider {
 
   search(query, page, filters) {
     const normalizedQuery = normalizeSearchQuery(query);
-    const expandedQuery = expandSearchQuery(normalizedQuery);
     const selectedCategory = getSelectedFilterValue(filters, "category");
     const selectedLang = getSelectedFilterValue(filters, "language");
     const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
@@ -579,9 +530,9 @@ class DefaultExtension extends MProvider {
     }
 
     const finalQuery =
-      selectedLang && !/(?:^|\s)-?language:/i.test(expandedQuery)
-        ? [expandedQuery, `language:${selectedLang}`].filter(Boolean).join(" ")
-        : expandedQuery;
+      selectedLang && !/(?:^|\s)-?language:/i.test(normalizedQuery)
+        ? [normalizedQuery, `language:${selectedLang}`].filter(Boolean).join(" ")
+        : normalizedQuery;
 
     return this.listing(
       page,
@@ -733,4 +684,4 @@ class DefaultExtension extends MProvider {
 
     return files.map((url) => ({ url, headers: this.getHeaders() }));
   }
-}
+                   }
