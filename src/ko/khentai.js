@@ -2,10 +2,8 @@ const mangayomiSources = [
   {
     id: 1934160801,
     name: "K-Hentai",
-    lang: "ko",
     baseUrl: "https://k-hentai.org",
-    version: "1.3.3",
-    isNsfw: true,
+    version: "1.3.4",
   },
 ];
 
@@ -24,6 +22,9 @@ const MAX_OFFSET = 1000000;
 // ==========================================
 // [내장 차단 필터] 여기에 보고 추가하세요
 // ==========================================
+// 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
+const BLOCKED_CATEGORIES = ["5"];
+
 // 1. 갤러리 ID 차단 (예: "123456", "789012")
 const BLOCKED_IDS = [
   // "123456",
@@ -43,7 +44,9 @@ const BLOCKED_TAGS = [
 const BLOCKED_AUTHORS = [
   // "차단할 작가명",
 ];
+// ==========================================
 
+// 미성년자 성적 묘사 태그는 설정과 관계없이 항상 차단합니다.
 const MINOR_TAGS = [];
 const hasMinorTag = (tags) =>
   tags.some((t) => MINOR_TAGS.includes(normalizeTagText(t).split(":").pop().trim()));
@@ -507,6 +510,10 @@ class DefaultExtension extends MProvider {
       // 목록에 E-Hentai 토큰이 있으면 저장해 두고 바로 연결에 씁니다.
       if (/^[a-f0-9]{10}$/i.test(String(item?.token || ""))) {
         GLOBAL_TOKEN_CACHE.set(id, String(item.token));
+      }
+
+      if (BLOCKED_CATEGORIES.includes(String(item?.category ?? ""))) {
+        continue;
       }
 
       const itemTags = (Array.isArray(item?.tags) ? item.tags : []).map((t) =>
