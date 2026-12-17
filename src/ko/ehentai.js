@@ -393,7 +393,7 @@ class DefaultExtension extends MProvider {
   async getPageList(input) {
     const url = this.galleryUrl(input);
     const part = Number(/[?&]p=(\d+)/.exec(input)?.[1] || 0);
-    // 첫 쪽에서 갤러리 유효성을 확인한 뒤에 이미지를 가져옵니다.
+    // 첫 쪽에서 태그를 확인한 뒤에 이미지를 가져옵니다.
     const first = await this.loadGallery(url);
     const html = part ? await this.request(`${url}?p=${part}`, url) : first.html;
     const links = this.pageLinks(html);
