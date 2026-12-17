@@ -16,7 +16,7 @@ const MAX_OFFSET = 1000000;
 // [내장 차단 필터] 여기에 보고 추가하세요
 // ==========================================
 // 0. 분류 차단: 아래 번호의 분류는 목록에서 항상 뺍니다.
-const BLOCKED_CATEGORIES = ["5","7","8","9"];
+const BLOCKED_CATEGORIES = ["4","5","7","8","9"];
 
 // 1. 갤러리 ID 차단 (예: "123456", "789012")
 const BLOCKED_IDS = [
@@ -30,6 +30,10 @@ const BLOCKED_TITLES = [
 
 // 3. 태그 차단 (예: "other:ai generated", "female:ntr", "scatology")
 const BLOCKED_TAGS = [
+  "male:yaoi","male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
+  "male:amputee", "female:amputee", "male:guro", "female:guro", "male:snuff", "female:snuff", "male:scat",
+  "female:scat", "male:necrophilia", "female:necrophilia", "female:robot", "female:goblin", "male:goblin",
+  "female:shemale","female:bbw","male:pegging"
   // "other:ai generated",
 ];
 
@@ -44,7 +48,6 @@ const CATEGORIES = [
   ["1", "동인지"],
   ["2", "만화"],
   ["3", "아티스트 CG"],
-  ["4", "게임 CG"],
   ["6", "이미지셋"],
   ["10", "기타"],
   ["11", "비공개"],
