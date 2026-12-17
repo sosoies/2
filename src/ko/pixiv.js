@@ -908,7 +908,7 @@ class DefaultExtension extends MProvider {
         return [
             { type_name: "HeaderFilter", name: "팁: 픽시브 링크, aid:123(작품), user:123(작가), sid:123(시리즈) 바로가기 지원" },
             {
-                type_name: "SelectFilter", type: "special", name: "탐색 모드 (추천 / 랭킹 / 팔로우 / 북마크)", state: 0,
+                type_name: "SelectFilter", type: "special", name: "탐색", state: 0,
                 values: [
                     this._opt("일반 검색", ""),
                     this._opt("디스커버리 - 전체", "discovery_all"),
@@ -935,7 +935,7 @@ class DefaultExtension extends MProvider {
                     this._opt("움짤", "ugoira"),
                 ],
             },
-            { type_name: "TextFilter", type: "tags", name: "태그 (공백 구분, 예: 1000users入り)", state: "" },
+            { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
             {
                 type_name: "SelectFilter", type: "tagmode", name: "검색 대상 및 일치 방식", state: 0,
                 values: [
@@ -945,7 +945,7 @@ class DefaultExtension extends MProvider {
                     this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "HeaderFilter", name: "작가 필터: 숫자 ID·프로필 주소(로그인 불필요) 또는 닉네임(로그인 필요). 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
+            { type_name: "HeaderFilter", name: "작가 필터: 숫자 ID·프로필 주소 또는 닉네임. 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
             { type_name: "TextFilter", type: "users", name: "작가 (ID · 프로필 주소 · 닉네임)", state: "" },
             {
                 type_name: "SelectFilter", type: "rating", name: "연령 등급", state: 0,
