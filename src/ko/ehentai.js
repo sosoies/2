@@ -17,13 +17,6 @@ const mangayomiSources = [
 const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
 
-const EXCLUDE = "";
-const BLOCK_MESSAGE = "차단된 갤러리입니다.";
-
-function isMinorText(_text) {
-  return false;
-}
-
 const LANGUAGES = [
   ["korean", "한국어"],
   ["", "전체"],
@@ -31,6 +24,7 @@ const LANGUAGES = [
   ["english", "영어"],
   ["chinese", "중국어"],
 ];
+
 // f_cats는 "제외할" 분류의 비트 합입니다. 전체 = 1023.
 const CATEGORIES = [
   ["", "전체"],
@@ -44,8 +38,10 @@ const CATEGORIES = [
   ["256", "건전"],
   ["1", "기타"],
 ];
+
 // 목록과 검색에서 항상 빼는 분류의 비트 합 (512 = 서양)
 const BLOCKED_CATEGORY_BITS = 512;
+
 const RATINGS = [
   ["", "전체"],
   ["2", "2점 이상"],
@@ -62,8 +58,8 @@ const TAB_ACTIONS = [
   ["4", "최신 탭 기본값 복원"],
   ["5", "두 탭 모두 기본값 복원"],
 ];
-const NOTICE_LINK = "eh-notice";
 
+const NOTICE_LINK = "eh-notice";
 const CURSORS = (globalThis.__EH_CURSORS__ = globalThis.__EH_CURSORS__ || new Map());
 
 class DefaultExtension extends MProvider {
@@ -143,17 +139,14 @@ class DefaultExtension extends MProvider {
     const list = [];
     const seen = new Set();
     for (const row of new Document(html).select("table.itg tr, div.itg div.gl1t")) {
-      const title = row.selectFirst(".glink").text.trim();
-      const href = row.selectFirst('a[href*="/g/"]').attr("href");
-      const link = /\/g\/\d+\/[a-z0-9]+\//i.exec(href || "")?.[0];
+      const title = row.selectFirst(".glink")?.text?.trim() || "";
+      const href = row.selectFirst('a[href*="/g/"]')?.attr("href") || "";
+      const link = /\/g\/\d+\/[a-z0-9]+\//i.exec(href)?.[0];
       if (!title || !link || seen.has(link)) continue;
       seen.add(link);
 
-      const tags = row.select("div.gt, div.gtl").map((el) => el.attr("title") || el.text);
-      if (isMinorText(title) || tags.some(isMinorText)) continue;
-
       const img = row.selectFirst("img");
-      const src = img.attr("data-src") || img.attr("src");
+      const src = img?.attr("data-src") || img?.attr("src") || "";
       list.push({
         name: title,
         link,
@@ -181,7 +174,7 @@ class DefaultExtension extends MProvider {
   }
 
   searchUrl({ query = "", language = "", category = "", rating = "", expunged = false }) {
-    const terms = [query, language && `language:${language}$`, EXCLUDE].filter(Boolean).join(" ");
+    const terms = [query, language && `language:${language}$`].filter(Boolean).join(" ");
     let url = `${this.baseUrl}/?f_search=${encodeURIComponent(terms)}`;
     url += `&f_cats=${category ? 1023 - Number(category) : BLOCKED_CATEGORY_BITS}`;
     if (rating || expunged) url += "&advsearch=1";
@@ -190,7 +183,6 @@ class DefaultExtension extends MProvider {
     return url;
   }
 
-  // 탭에 저장한 필터. 저장한 값이 없으면 null
   savedTab(tab) {
     try {
       const raw = new SharedPreferences().getString(`eh_tab_${tab}`, "");
@@ -201,7 +193,9 @@ class DefaultExtension extends MProvider {
   }
 
   saveTab(tab, filters) {
-    new SharedPreferences().setString(`eh_tab_${tab}`, filters ? JSON.stringify(filters) : "");
+    try {
+      new SharedPreferences().setString(`eh_tab_${tab}`, filters ? JSON.stringify(filters) : "");
+    } catch (_err) {}
   }
 
   tabFilters(tab, defaults) {
@@ -216,13 +210,21 @@ class DefaultExtension extends MProvider {
     return this.listing(page, this.searchUrl(this.tabFilters("latest", {})));
   }
 
-  // 저장/복원을 실행하고 안내 문구를 돌려줍니다.
   applyTabAction(action, selected) {
     const names = { popular: "인기", latest: "최신" };
-    const tabs = { 1: ["popular"], 2: ["latest"], 3: ["popular"], 4: ["latest"], 5: ["popular", "latest"] }[action];
+    const tabs = {
+      1: ["popular"],
+      2: ["latest"],
+      3: ["popular"],
+      4: ["latest"],
+      5: ["popular", "latest"],
+    }[action];
     if (!tabs) return "";
+
     const saving = action === "1" || action === "2";
-    for (const tab of tabs) this.saveTab(tab, saving ? selected : null);
+    for (const tab of tabs) {
+      this.saveTab(tab, saving ? selected : null);
+    }
 
     const label = (options, value) => options.find(([v]) => v === value)?.[1] || "전체";
     const target = tabs.map((tab) => names[tab]).join("·");
@@ -233,7 +235,7 @@ class DefaultExtension extends MProvider {
   // "female:big breasts, artist:name" -> female:"big breasts$" artist:"name$"
   buildQuery(raw) {
     const text = String(raw || "").trim();
-    if (isMinorText(text)) throw new Error("검색할 수 없는 검색어입니다.");
+    if (!text) return "";
     return text
       .split(",")
       .map((part) => {
@@ -250,7 +252,7 @@ class DefaultExtension extends MProvider {
     const direct = /e-hentai\.org(\/g\/\d+\/[a-z0-9]+)/i.exec(String(query || ""));
     if (direct) {
       return this.getDetail(`${direct[1]}/`).then((d) => ({
-        list: [{ name: d.name, link: d.link, imageUrl: d.imageUrl }],
+        list: [{ name: d.name, link: d.link, imageUrl: d.imageUrl || "" }],
         hasNextPage: false,
       }));
     }
@@ -259,7 +261,7 @@ class DefaultExtension extends MProvider {
       const filter = (filters || []).find((f) => f.type === type);
       return filter ? filter.values[filter.state]?.value ?? "" : "";
     };
-    // 검색은 언어를 고르지 않으면 전체에서 찾습니다.
+
     const selected = {
       language: value("language"),
       category: value("category"),
@@ -269,6 +271,7 @@ class DefaultExtension extends MProvider {
     const notice = page === 1 ? this.applyTabAction(value("tabSave"), selected) : "";
     const result = this.listing(page, this.searchUrl({ query: this.buildQuery(query), ...selected }));
     if (!notice) return result;
+
     return result.then((r) => ({
       ...r,
       list: [{ name: notice, link: NOTICE_LINK, imageUrl: "" }, ...r.list],
@@ -307,9 +310,6 @@ class DefaultExtension extends MProvider {
       throw new Error("갤러리를 열 수 없습니다. 삭제되었거나 ExHentai 전용일 수 있습니다.");
     }
     const tags = [...html.matchAll(/id="td_([^"]+)"/gi)].map((m) => m[1].replace(/_/g, " "));
-    if (isMinorText(title) || isMinorText(japanese) || tags.some(isMinorText)) {
-      throw new Error(BLOCK_MESSAGE);
-    }
     return { html, title, japanese, tags };
   }
 
@@ -331,6 +331,7 @@ class DefaultExtension extends MProvider {
         chapters: [],
       };
     }
+
     const url = this.galleryUrl(input);
     const { html, title, japanese, tags } = await this.loadGallery(url);
 
@@ -392,7 +393,7 @@ class DefaultExtension extends MProvider {
   async getPageList(input) {
     const url = this.galleryUrl(input);
     const part = Number(/[?&]p=(\d+)/.exec(input)?.[1] || 0);
-    // 첫 쪽에서 태그를 확인한 뒤에 이미지를 가져옵니다.
+    // 첫 쪽에서 갤러리 유효성을 확인한 뒤에 이미지를 가져옵니다.
     const first = await this.loadGallery(url);
     const html = part ? await this.request(`${url}?p=${part}`, url) : first.html;
     const links = this.pageLinks(html);
