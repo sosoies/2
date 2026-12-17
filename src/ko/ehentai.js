@@ -18,8 +18,9 @@ const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
 
 // 미성년자 성적 묘사는 설정과 관계없이 검색 제외 + 목록·상세·본문에서 차단합니다.
-const EXCLUDE = "";
+const EXCLUDE = "-lolicon -shotacon -toddlercon";
 const MINOR_PATTERN =
+  /lolicon|shotacon|toddlercon|\bloli\b|\bshota\b|(?<![ァ-ヶー])(?:ロリ|ショタ)|(?<![가-힣])(?:로리|쇼타)/i;
 const isMinorText = (text) => MINOR_PATTERN.test(String(text || "").replace(/_/g, " "));
 const BLOCK_MESSAGE = "차단 필터에 의해 숨겨진 항목입니다.";
 
