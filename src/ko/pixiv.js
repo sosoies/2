@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.2.0",
+    version: "1.2.1",
   }
 ];
 
@@ -518,10 +518,7 @@ class DefaultExtension extends MProvider {
     }
 
     _tabAction(filters) {
-        const fl = filters && filters[F.TABSAVE];
-        if (!fl || !fl.values) return "0";
-        const v = fl.values[fl.state];
-        return v ? String(v.value) : "0";
+        return this._selValue(filters, "tabSave", "0");
     }
 
     _applyTabAction(action, q, f) {
@@ -681,25 +678,49 @@ class DefaultExtension extends MProvider {
         return { list: [], hasNextPage: false };
     }
 
+    _findFilter(filters, type) {
+        let list = [];
+        if (Array.isArray(filters)) list = filters;
+        else if (filters && typeof filters === "object") list = Object.values(filters);
+        for (const fl of list) if (fl && fl.type === type) return fl;
+        return null;
+    }
+
+    _selValue(filters, type, def) {
+        const fl = this._findFilter(filters, type);
+        if (!fl) return def;
+        const vals = Array.isArray(fl.values) ? fl.values : [];
+        let st = fl.state !== undefined && fl.state !== null ? fl.state : fl.value;
+        if (st && typeof st === "object") {
+            if (st.value !== undefined) return String(st.value);
+            const byName = vals.find((v) => v && v.name === st.name);
+            return byName ? String(byName.value) : def;
+        }
+        if (typeof st === "string" && st !== "" && !/^\d+$/.test(st)) {
+            const byVal = vals.find((v) => v && (String(v.value) === st || v.name === st));
+            return byVal ? String(byVal.value) : def;
+        }
+        const idx = Number(st);
+        if (Number.isInteger(idx) && idx >= 0 && idx < vals.length && vals[idx]) return String(vals[idx].value);
+        return def;
+    }
+
+    _txtValue(filters, type) {
+        const fl = this._findFilter(filters, type);
+        if (!fl) return "";
+        const v = fl.state !== undefined && fl.state !== null ? fl.state : fl.value;
+        return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+    }
+
     _readFilters(filters) {
-        const sel = (i, def) => {
-            const fl = filters && filters[i];
-            if (!fl || !fl.values) return def;
-            const v = fl.values[fl.state];
-            return v ? v.value : def;
-        };
-        const txt = (i) => {
-            const fl = filters && filters[i];
-            return (fl && typeof fl.state === "string") ? fl.state.trim() : "";
-        };
         return {
-            special: sel(F.SPECIAL, ""),
-            type: sel(F.TYPE, ""),
-            tags: txt(F.TAGS),
-            sMode: sel(F.TAGMODE, "auto"),
-            users: txt(F.USERS),
-            mode: sel(F.RATING, "all"),
-            aiType: sel(F.AI, ""),
+            special: this._selValue(filters, "special", ""),
+            type: this._selValue(filters, "type", ""),
+            tags: this._txtValue(filters, "tags"),
+            sMode: this._selValue(filters, "tagmode", "auto"),
+            users: this._txtValue(filters, "author"),
+            mode: this._selValue(filters, "rating", "all"),
+            aiType: this._selValue(filters, "ai", ""),
             order: "date_d",
             before: "",
             after: "",
@@ -1044,7 +1065,8 @@ class DefaultExtension extends MProvider {
                     this._opt("제목 · 설명문", "s_tc"),
                 ],
             },
-            { type_name: "TextFilter", type: "author", name: "작가", state: "" },
+            { type_name: "HeaderFilter", name: "작가 필터: 닉네임, 숫자 ID, 프로필 주소 모두 가능. 검색어를 함께 쓰면 그 작가의 작품 중에서 찾음" },
+            { type_name: "TextFilter", type: "author", name: "작가 (Author)", state: "" },
             {
                 type_name: "SelectFilter", type: "tabSave", name: "인기/최신 탭 저장", state: 0,
                 values: [
