@@ -4,7 +4,7 @@ const mangayomiSources = [
     name: "K-Hentai",
     lang: "ko",
     baseUrl: "https://k-hentai.org",
-    version: "1.1.1",
+    version: "1.1.2",
     isNsfw: true,
   },
 ];
@@ -16,9 +16,11 @@ const THUMBS = "https://khentai-t.siam-cdn.net";
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
 
-// ==========================================
-// [내장 차단 필터] 여기에 보고 추가하세요
-// ==========================================
+// 0. 기본 차단 분류 ID (예: "5" = 웨스턴, "6" = 이미지셋, "8" = 코스프레, "9" = 아시아)
+const BLOCKED_CATEGORIES = [
+  "5",
+];
+
 // 1. 갤러리 ID 차단 (예: "123456", "789012")
 const BLOCKED_IDS = [
   // "123456",
@@ -72,6 +74,15 @@ const normalizeTagText = (tag) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const isBlockedCategory = (categoryId, allowExplicitCategory = "") => {
+  const targetCat = String(categoryId ?? "").trim();
+  if (!targetCat) return false;
+  if (allowExplicitCategory && String(allowExplicitCategory).trim() === targetCat) {
+    return false;
+  }
+  return BLOCKED_CATEGORIES.some((c) => String(c || "").trim() === targetCat);
+};
+
 const isBlockedId = (id) => {
   const targetId = String(id || "").trim();
   if (!targetId) return false;
@@ -108,7 +119,16 @@ const isBlockedAuthor = (authorText) => {
   return blockedAuthors.some((ba) => target.includes(ba));
 };
 
-const isBlockedEntry = ({ id = "", title = "", titleJpn = "", author = "", tags = [] } = {}) => {
+const isBlockedEntry = ({
+  id = "",
+  categoryId = "",
+  allowExplicitCategory = "",
+  title = "",
+  titleJpn = "",
+  author = "",
+  tags = [],
+} = {}) => {
+  if (isBlockedCategory(categoryId, allowExplicitCategory)) return true;
   if (isBlockedId(id)) return true;
   if (isBlockedTitle(title, titleJpn)) return true;
   if (isBlockedAuthor(author)) return true;
@@ -467,7 +487,7 @@ class DefaultExtension extends MProvider {
       : String(item.thumb || "");
   }
 
-  async listing(page, params, notice = "") {
+  async listing(page, params, notice = "", allowExplicitCategory = "") {
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new Error("올바른 페이지 번호가 아닙니다.");
     }
@@ -509,13 +529,22 @@ class DefaultExtension extends MProvider {
     const seenIds = new Set();
     for (const item of items) {
       const id = String(item?.id || "");
+      const categoryId = String(item?.category ?? "");
       const rawTitle = String(item?.title || item?.title_jpn || "").trim();
       const jpnTitle = String(item?.title_jpn || "").trim();
       if (/^\d+$/.test(id) && rawTitle) {
         GLOBAL_TITLE_CACHE.set(id, rawTitle);
       }
 
-      if (isBlockedEntry({ id, title: rawTitle, titleJpn: jpnTitle })) {
+      if (
+        isBlockedEntry({
+          id,
+          categoryId,
+          allowExplicitCategory,
+          title: rawTitle,
+          titleJpn: jpnTitle,
+        })
+      ) {
         continue;
       }
 
@@ -545,11 +574,16 @@ class DefaultExtension extends MProvider {
         ? `language:${tp.popularLanguage}`
         : rawQuery;
 
-    return this.listing(page, {
-      search: query,
-      categories: tp.popularCategory,
-      sort: tp.popularSort || "popular",
-    });
+    return this.listing(
+      page,
+      {
+        search: query,
+        categories: tp.popularCategory,
+        sort: tp.popularSort || "popular",
+      },
+      "",
+      tp.popularCategory
+    );
   }
 
   getLatestUpdates(page) {
@@ -560,11 +594,16 @@ class DefaultExtension extends MProvider {
         ? `language:${tp.language}`
         : rawQuery;
 
-    return this.listing(page, {
-      search: query,
-      categories: tp.category,
-      sort: tp.sort || "id_desc",
-    });
+    return this.listing(
+      page,
+      {
+        search: query,
+        categories: tp.category,
+        sort: tp.sort || "id_desc",
+      },
+      "",
+      tp.category
+    );
   }
 
   search(query, page, filters) {
@@ -623,7 +662,8 @@ class DefaultExtension extends MProvider {
         categories: selectedCategory,
         sort: effectiveSort,
       },
-      notice
+      notice,
+      selectedCategory
     );
   }
 
@@ -853,6 +893,7 @@ class DefaultExtension extends MProvider {
     if (
       isBlockedEntry({
         id,
+        categoryId: data.category,
         title: data.title,
         titleJpn: data.title_jpn,
         author: authorText,
