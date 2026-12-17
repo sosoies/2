@@ -1160,15 +1160,15 @@ class DefaultExtension extends MProvider {
 
     _modeOptions() {
         return [
-            this._opt("추천 (디스커버리 - 전체)", "discovery_all"),
-            this._opt("추천 (디스커버리 - R-18, 로그인 필요)", "discovery_r18"),
+            this._opt("디스커버리 - 전체", "discovery_all"),
+            this._opt("디스커버리 - R-18", "discovery_r18"),
             this._opt("랭킹 - R-18 일간", "rank_daily_r18"),
             this._opt("랭킹 - R-18 주간", "rank_weekly_r18"),
             this._opt("랭킹 - 남성 인기", "rank_male"),
-            this._opt("랭킹 - 남성 인기 R-18 (로그인 필요)", "rank_male_r18"),
-            this._opt("팔로우 작가 신작 (로그인 필요)", "follow_latest"),
-            this._opt("내 북마크 - 공개 (로그인 필요)", "bookmark_public"),
-            this._opt("내 북마크 - 비공개 (로그인 필요)", "bookmark_private"),
+            this._opt("랭킹 - 남성 인기 R-18", "rank_male_r18"),
+            this._opt("팔로우 작가 신작", "follow_latest"),
+            this._opt("내 북마크 - 공개", "bookmark_public"),
+            this._opt("내 북마크 - 비공개", "bookmark_private"),
         ];
     }
 
