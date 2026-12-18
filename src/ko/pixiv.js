@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.5",
+    version: "1.3.6",
   }
 ];
 
@@ -41,6 +41,11 @@ const BLOCKED_USER_IDS = [
 ];
 // ==========================================
 
+// 확장 설정에서 추가/제거하는 제외 태그 저장 키
+const STORE_TAG_LINKS = "pixiv_custom_block_tags";
+const STORE_TAG_ADD_N = "pixiv_tag_add_n";
+const STORE_TAG_REM_N = "pixiv_tag_rem_n";
+
 const F = {
     SPECIAL: 1,
     TYPE: 2,
@@ -60,6 +65,108 @@ class DefaultExtension extends MProvider {
         } catch (e) {
             return def;
         }
+    }
+
+    // ───────────── 제외 태그 추가/제거 (확장 설정) ─────────────
+    _readStore(key) {
+        try { return String((new SharedPreferences()).getString(key, "") || ""); } catch (e) { return ""; }
+    }
+
+    _writeStore(key, value) {
+        try { (new SharedPreferences()).setString(key, value); } catch (e) {}
+    }
+
+    _readJson(key, fallback) {
+        try {
+            const v = this._readStore(key);
+            if (!v) return fallback;
+            let parsed = JSON.parse(v);
+            if (typeof parsed === "string") {
+                try { parsed = JSON.parse(parsed); } catch (eInner) {}
+            }
+            return parsed != null ? parsed : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    _setting(key) {
+        try { return (new SharedPreferences()).get(key); } catch (e) { return null; }
+    }
+
+    // 입력창/선택창의 키에 번호를 붙여, 처리한 뒤 번호를 올려 입력·선택 상태를 비움
+    _tagAddKey() {
+        return "pixiv_tag_add_" + (parseInt(this._readStore(STORE_TAG_ADD_N), 10) || 0);
+    }
+
+    _tagRemoveKey(items) {
+        let h = 0;
+        const str = (items || []).map((t) => t.id + "=" + t.label).join("|");
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+        return "pixiv_tag_remove_" + (parseInt(this._readStore(STORE_TAG_REM_N), 10) || 0) + "_" + (h >>> 0).toString(36);
+    }
+
+    // 쉼표·줄바꿈으로 구분한 태그 입력을 {id(정규화), label(입력 원문)} 목록으로 변환
+    _parseTagInput(text) {
+        const raw = String(text || "").trim();
+        if (!raw) return [];
+        const out = [];
+        for (const item of raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)) {
+            const id = this._norm(item).trim();
+            if (id) out.push({ id: id, label: item });
+        }
+        return out;
+    }
+
+    _customBlockedTags() {
+        const memo = this._tagsMemo;
+        if (memo && Date.now() - memo.at < 1500) return memo.list.slice();
+        return this._syncBlockedTags();
+    }
+
+    // 설정에서 입력·선택한 내용을 저장 목록에 반영
+    _syncBlockedTags() {
+        let tags = this._readJson(STORE_TAG_LINKS, []);
+        if (!Array.isArray(tags)) tags = [];
+        let changed = false;
+
+        const push = (item) => {
+            if (!item || !item.id) return;
+            for (let i = 0; i < tags.length; i++) {
+                if (tags[i].id === item.id) {
+                    const old = tags.splice(i, 1)[0];
+                    item.label = item.label || old.label;
+                    break;
+                }
+            }
+            tags.push(item);
+            changed = true;
+        };
+
+        const marked = tags.length ? this._setting(this._tagRemoveKey(tags)) : null;
+        if (marked && marked.length) {
+            tags = tags.filter((t) => marked.indexOf(t.id) === -1);
+            changed = true;
+            this._writeStore(STORE_TAG_REM_N, String((parseInt(this._readStore(STORE_TAG_REM_N), 10) || 0) + 1));
+        }
+
+        const added = this._parseTagInput(this._setting(this._tagAddKey()));
+        if (added.length) {
+            added.forEach(push);
+            this._writeStore(STORE_TAG_ADD_N, String((parseInt(this._readStore(STORE_TAG_ADD_N), 10) || 0) + 1));
+            changed = true;
+        }
+
+        if (changed) this._writeStore(STORE_TAG_LINKS, JSON.stringify(tags));
+        this._tagsMemo = { at: Date.now(), list: tags };
+        return tags.slice();
+    }
+
+    // 코드에 적어 둔 BLOCKED_TAGS + 설정에서 추가한 제외 태그 (정규화된 목록)
+    _blockedTagList() {
+        let custom = [];
+        try { custom = this._customBlockedTags().map((t) => t.id); } catch (e) {}
+        return this._blockedWords(BLOCKED_TAGS.concat(custom));
     }
 
     _tabKey(tab) {
@@ -231,7 +338,7 @@ class DefaultExtension extends MProvider {
         const author = this._norm(ad.user_name || ad.userName || q.userName);
         if (author && this._blockedWords(BLOCKED_AUTHORS).some((w) => author.indexOf(w) >= 0)) return true;
 
-        const blockedTags = this._blockedWords(BLOCKED_TAGS);
+        const blockedTags = this._blockedTagList();
         if (blockedTags.length) {
             const tags = Array.isArray(q.tags) ? q.tags : [];
             for (const t of tags) {
@@ -1399,6 +1506,13 @@ class DefaultExtension extends MProvider {
     }
 
     getSourcePreferences() {
+        // 설정 화면을 열 때마다 입력·선택한 내용을 먼저 반영
+        this._tagsMemo = null;
+        try { this._syncBlockedTags(); } catch (e) {}
+        const savedTags = this._readJson(STORE_TAG_LINKS, []);
+        const customTags = Array.isArray(savedTags) ? savedTags : [];
+        const view = customTags.slice().reverse();
+
         return [
             {
                 key: "pref_image_quality",
@@ -1418,6 +1532,27 @@ class DefaultExtension extends MProvider {
                     value: "",
                     dialogTitle: "PHPSESSID 또는 쿠키 전체",
                     dialogMessage: "기본: F12 > Application > Cookies > PHPSESSID 값만 넣어도 됩니다.\n맞춤 추천이 사이트와 다르면: F12 > Network 탭에서 pixiv 요청을 하나 눌러 Request Headers의 Cookie 값 전체를 넣으세요.",
+                },
+            },
+            {
+                key: this._tagAddKey(),
+                editTextPreference: {
+                    title: "➕ 제외 태그 추가",
+                    summary: "목록·검색 결과에서 숨길 태그를 추가합니다. 쉼표나 줄바꿈으로 여러 개를 한 번에 넣을 수 있습니다.",
+                    dialogTitle: "제외 태그 추가",
+                    dialogMessage: "Pixiv 태그 이름과 정확히 같아야 합니다 (대소문자·전각/반각은 무시). 예: NTR, AI生成",
+                    text: "",
+                    value: "",
+                },
+            },
+            {
+                key: this._tagRemoveKey(customTags),
+                multiSelectListPreference: {
+                    title: "➖ 제외 태그 제거",
+                    summary: "추가해 둔 제외 태그 중 지울 것을 선택하고 확인을 누르세요.",
+                    entries: view.map((t) => t.label || t.id),
+                    entryValues: view.map((t) => t.id),
+                    values: [],
                 },
             },
         ];
