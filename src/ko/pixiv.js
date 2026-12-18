@@ -278,7 +278,7 @@ class DefaultExtension extends MProvider {
     }
 
     _state() {
-        if (!this._st) this._st = { seen: new Set(), sig: null, next: 1, userIds: null };
+        if (!this._st) this._st = { seen: new Set(), sig: null, next: 1, userIds: null, newIllustLastId: "0" };
         return this._st;
     }
 
@@ -583,6 +583,7 @@ class DefaultExtension extends MProvider {
             st.next = page;
             st.userIds = null;
             st.userPage = 1;
+            st.newIllustLastId = "0";
         }
 
         let notice = "";
@@ -805,8 +806,61 @@ class DefaultExtension extends MProvider {
         return wanted.some((w) => tags.some((t) => t.indexOf(w) >= 0));
     }
 
+    // 최신 작품 - R-18 (https://www.pixiv.net/new_illust_r18.php)
+    async _fetchNewIllustR18(f, page, seen) {
+        if (!this._cookie()) {
+            throw new Error("R-18 최신 작품을 보려면 로그인 쿠키(PHPSESSID)가 필요합니다. 확장 설정에서 입력해 주세요.");
+        }
+        const h = this._headers(true);
+        h["Referer"] = PX_BASE + "/new_illust_r18.php";
+
+        const st = this._state();
+        const lastId = page === 1 ? "0" : (st.newIllustLastId || "0");
+        const body = await this._json(
+            this._url("/ajax/illust/new", {
+                lastId: lastId,
+                limit: 20,
+                type: "illust",
+                r18: "true",
+            }),
+            h,
+            "최신 작품 - R-18"
+        );
+
+        const works = (body && (body.illusts || body.works)) || [];
+        if (works.length) {
+            const last = works[works.length - 1];
+            st.newIllustLastId = String(last.id || "0");
+        }
+
+        const mapped = works
+            .filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container)
+            .map((w) => ({
+                id: w.id,
+                title: this._str(w.title, "(제목 없음)"),
+                url: this._str(w.url) || this._str(w.urls),
+                tags: w.tags,
+                illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
+                series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
+                author_details: { user_id: w.userId, user_name: this._str(w.userName) },
+            }))
+            .filter((w) => this._matchIllustType(w, f));
+
+        return { list: this._toMangas(mapped, seen), hasNextPage: works.length > 0 };
+    }
+
     async _handleSpecialMode(f, page, seen) {
         const sp = f.special;
+
+        // 인기 작품 - R-18 (https://www.pixiv.net/popular.php?mode=r18)
+        if (sp === "popular_r18") {
+            return await this._fetchRanking("daily_r18", f, page, seen);
+        }
+
+        // 최신 작품 - R-18 (https://www.pixiv.net/new_illust_r18.php)
+        if (sp === "new_illust_r18") {
+            return await this._fetchNewIllustR18(f, page, seen);
+        }
 
         // 0) 디스커버리(추천 작품)
         if (sp === "discovery_all") {
@@ -1220,6 +1274,8 @@ class DefaultExtension extends MProvider {
 
     _modeOptions() {
         return [
+            this._opt("인기 작품 - R-18", "popular_r18"),
+            this._opt("최신 작품 - R-18", "new_illust_r18"),
             this._opt("디스커버리 - 전체", "discovery_all"),
             this._opt("디스커버리 - R-18", "discovery_r18"),
             this._opt("랭킹 - R-18 일간", "rank_daily_r18"),
