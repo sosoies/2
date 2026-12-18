@@ -1569,7 +1569,7 @@ class DefaultExtension extends MProvider {
             this._opt("랭킹 - R-18 주간", "rank_weekly_r18"),
             this._opt("랭킹 - 남성 인기", "rank_male"),
             this._opt("랭킹 - 남성 인기 R-18", "rank_male_r18"),
-            this._opt("일반 검색", "")          
+            this._opt("일반 검색", ""),
             this._opt("팔로우 작가 신작", "follow_latest"),
             this._opt("내 북마크 - 공개", "bookmark_public"),
             this._opt("내 북마크 - 비공개", "bookmark_private"),
