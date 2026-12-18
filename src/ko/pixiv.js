@@ -282,13 +282,28 @@ class DefaultExtension extends MProvider {
         return this._st;
     }
 
-    _matchIllustType(item, filterType) {
-        if (!filterType) return true;
-        const t = item && (item.illustType !== undefined ? item.illustType : item.illust_type);
-        if (t === undefined || t === null) return true;
-        if (filterType === "illust") return Number(t) === 0;
-        if (filterType === "manga") return Number(t) === 1;
-        if (filterType === "ugoira") return Number(t) === 2;
+    _typeCodeToName(t) {
+        const n = Number(t);
+        if (n === 0) return "illust";
+        if (n === 1) return "manga";
+        if (n === 2) return "ugoira";
+        return "";
+    }
+
+    _matchIllustType(item, filterOrType) {
+        const inc = Array.isArray(filterOrType?.includeTypes)
+            ? filterOrType.includeTypes
+            : (typeof filterOrType === "string" && filterOrType ? [filterOrType] : (filterOrType?.type ? [filterOrType.type] : []));
+        const exc = Array.isArray(filterOrType?.excludeTypes) ? filterOrType.excludeTypes : [];
+        if (!inc.length && !exc.length) return true;
+
+        const rawType = item && (item.illustType !== undefined ? item.illustType : item.illust_type);
+        if (rawType === undefined || rawType === null) return true;
+        const codeName = this._typeCodeToName(rawType);
+        if (!codeName) return true;
+
+        if (exc.indexOf(codeName) >= 0) return false;
+        if (inc.length) return inc.indexOf(codeName) >= 0;
         return true;
     }
 
@@ -341,7 +356,7 @@ class DefaultExtension extends MProvider {
             body = await this._json(this._url("/ajax/discovery/artworks", { mode: targetMode, limit: 60 }), h, "디스커버리");
         }
 
-        const typeFilter = f && f.type ? f.type : "";
+        const hasTypeFilter = Boolean((f?.includeTypes && f.includeTypes.length) || (f?.excludeTypes && f.excludeTypes.length) || f?.type);
         const hasMore = page < 5;
         const toList = (v) => Array.isArray(v) ? v : (v && typeof v === "object" ? Object.values(v) : []);
         const isCard = (w) => w && typeof w === "object" && w.id && !w.isAdContainer && !w.is_ad_container;
@@ -355,7 +370,7 @@ class DefaultExtension extends MProvider {
             author_details: w.author_details || { user_id: w.userId, user_name: this._str(w.userName) },
         });
         const finish = (cards) => {
-            const kept = cards.filter((c) => this._matchIllustType(c, typeFilter));
+            const kept = cards.filter((c) => this._matchIllustType(c, f));
             return kept.length ? { list: this._toMangas(kept, seen), hasNextPage: hasMore } : null;
         };
 
@@ -424,8 +439,8 @@ class DefaultExtension extends MProvider {
             if (res) return res;
         }
 
-        if ((works.length || cards.length) && typeFilter) {
-            throw new Error("디스커버리 결과가 '작품 종류' 필터와 맞지 않습니다. 작품 종류를 '전체'로 바꿔 보세요.");
+        if ((works.length || cards.length) && hasTypeFilter) {
+            throw new Error("디스커버리 결과가 '작품 종류' 필터와 맞지 않습니다. 작품 종류 조합을 바꿔 보세요.");
         }
 
         // 원인 파악용 진단 정보
@@ -453,12 +468,15 @@ class DefaultExtension extends MProvider {
         return contents.map((c) => c && c.illust_id).filter((id) => id !== undefined && id !== null).map(String);
     }
 
-    async _fetchRanking(mode, type, page, seen) {
+    async _fetchRanking(mode, typeFilter, page, seen) {
+        const fObj = typeof typeFilter === "object" && typeFilter ? typeFilter : { type: typeFilter || "" };
+        const reqType = fObj.includeTypes && fObj.includeTypes.length === 1 ? fObj.includeTypes[0] : (fObj.type || "");
+
         let ids = [];
         if (mode === "male" || mode === "male_r18") {
             ids = await this._fetchWebRankingIds(mode, page);
         } else {
-            const tryTypes = type ? [type] : ["manga", "illust"];
+            const tryTypes = reqType ? [reqType] : ["manga", "illust"];
             let rank = null;
             let lastErr = null;
             for (const t of tryTypes) {
@@ -483,7 +501,7 @@ class DefaultExtension extends MProvider {
             const body = await this._json(this._url("/touch/ajax/illust/details/many") + "&" + q, this._headers(false), "랭킹 상세");
             for (const d of this._pickList(body)) if (d && d.id) byId[String(d.id)] = d;
         }
-        const ordered = ids.map((id) => byId[id]).filter((x) => x);
+        const ordered = ids.map((id) => byId[id]).filter((x) => x && this._matchIllustType(x, fObj));
         return { list: this._toMangas(ordered, seen), hasNextPage: true };
     }
 
@@ -581,7 +599,23 @@ class DefaultExtension extends MProvider {
     }
 
     _applyTabAction(action, q, f) {
-        const cfg = { q: q, f: { special: f.special, type: f.type, tags: f.tags, sMode: f.sMode, users: f.users, mode: f.mode, aiType: f.aiType, order: "date_d", before: "", after: "" } };
+        const cfg = {
+            q: q,
+            f: {
+                special: f.special,
+                type: f.type,
+                includeTypes: f.includeTypes || [],
+                excludeTypes: f.excludeTypes || [],
+                tags: f.tags,
+                sMode: f.sMode,
+                users: f.users,
+                mode: f.mode,
+                aiType: f.aiType,
+                order: "date_d",
+                before: "",
+                after: "",
+            }
+        };
         if (action === "1") {
             this._tabSave("popular", cfg);
             return "[인기 탭 저장] 인기 탭을 새로고침하면 적용됩니다";
@@ -610,11 +644,16 @@ class DefaultExtension extends MProvider {
 
         if (f.users) return await this._searchUserWorks(f.users, q, f, st);
 
-        // 움짤은 touch 검색이 type=ugoira를 제대로 처리하지 못해서 웹 검색 API 사용
-        if (f.type === "ugoira") return await this._searchUgoiraWeb(q, f, page, st);
+        const inc = f.includeTypes || [];
+        const exc = f.excludeTypes || [];
+        const onlyUgoira = inc.length === 1 && inc[0] === "ugoira" && exc.indexOf("ugoira") < 0;
+
+        // 움짤만 선택한 경우 touch 검색이 type=ugoira를 제대로 처리하지 못해서 웹 검색 API 사용
+        if (onlyUgoira) return await this._searchUgoiraWeb(q, f, page, st);
 
         const tagWords = f.tags.split(" ").filter((x) => x);
         const word = q || f.tags || "漫画";
+        const apiType = inc.length === 1 ? inc[0] : "";
 
         // 검색어가 있으면 제목·설명문과 태그를 함께 검색
         let modes;
@@ -623,11 +662,12 @@ class DefaultExtension extends MProvider {
 
         // 검색어와 태그 칸을 같이 쓰면 태그는 결과에서 걸러냄
         const filterTags = Boolean(q && tagWords.length);
+        const hasTypeCombo = inc.length > 1 || exc.length > 0;
 
         let list = [];
         let hasNext = true;
         let tries = 0;
-        while (!list.length && hasNext && tries < (filterTags ? 6 : 3)) {
+        while (!list.length && hasNext && tries < ((filterTags || hasTypeCombo) ? 6 : 3)) {
             const p = st.next;
             const results = [];
             let lastErr = null;
@@ -636,7 +676,7 @@ class DefaultExtension extends MProvider {
                     const body = await this._json(this._url("/touch/ajax/search/illusts", {
                         word: word,
                         s_mode: sMode,
-                        type: f.type,
+                        type: apiType,
                         order: f.order,
                         mode: f.mode,
                         ai_type: f.aiType,
@@ -662,7 +702,9 @@ class DefaultExtension extends MProvider {
                 break;
             }
             st.next = p + 1;
-            const kept = filterTags ? raw.filter((d) => this._matchTags(d, tagWords, f.sMode)) : raw;
+            const kept = raw
+                .filter((d) => this._matchIllustType(d, f))
+                .filter((d) => !filterTags || this._matchTags(d, tagWords, f.sMode));
             list = this._toMangas(kept, st.seen, q);
             tries++;
         }
@@ -747,7 +789,7 @@ class DefaultExtension extends MProvider {
                     series: null,
                     author_details: { user_id: w.userId, user_name: this._str(w.userName) },
                 }))
-                .filter((c) => this._matchIllustType(c, "ugoira"))
+                .filter((c) => this._matchIllustType(c, f))
                 .filter((c) => !filterTags || this._matchTags(c, tagWords, f.sMode));
 
             list = this._toMangas(cards, st.seen, q);
@@ -776,7 +818,7 @@ class DefaultExtension extends MProvider {
 
         if (sp.indexOf("rank_") === 0) {
             const mode = sp.replace("rank_", "");
-            return await this._fetchRanking(mode, f.type, page, seen);
+            return await this._fetchRanking(mode, f, page, seen);
         }
 
         if (!this._cookie()) {
@@ -793,9 +835,10 @@ class DefaultExtension extends MProvider {
                 id: w.id,
                 title: this._str(w.title, "(제목 없음)"),
                 url: this._str(w.url) || this._str(w.urls),
+                illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
                 series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
                 author_details: { user_id: w.userId, user_name: this._str(w.userName) },
-            }));
+            })).filter((w) => this._matchIllustType(w, f));
             return { list: this._toMangas(mapped, seen), hasNextPage: works.length > 0 };
         }
 
@@ -818,9 +861,10 @@ class DefaultExtension extends MProvider {
                 id: w.id,
                 title: this._str(w.title, "(제목 없음)"),
                 url: this._str(w.url) || this._str(w.urls),
+                illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
                 series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
                 author_details: { user_id: w.userId, user_name: this._str(w.userName) },
-            }));
+            })).filter((w) => this._matchIllustType(w, f));
             return { list: this._toMangas(mapped, seen), hasNextPage: works.length >= limit };
         }
 
@@ -861,10 +905,25 @@ class DefaultExtension extends MProvider {
         return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
     }
 
+    _triStateValues(filters, type, targetState) {
+        const fl = this._findFilter(filters, type);
+        const raw = fl?.state;
+        if (!Array.isArray(raw)) return [];
+        return raw
+            .filter((entry) => entry && typeof entry === "object" && Number(entry.state) === targetState)
+            .map((entry) => String(entry.value ?? entry.name ?? "").trim())
+            .filter(Boolean);
+    }
+
     _readFilters(filters) {
+        const includeTypes = [...new Set(this._triStateValues(filters, "type", 1))];
+        const excludeTypes = [...new Set(this._triStateValues(filters, "type", 2).filter((t) => includeTypes.indexOf(t) < 0))];
+        const singleType = includeTypes.length === 1 && !excludeTypes.length ? includeTypes[0] : "";
         return {
             special: this._selValue(filters, "special", ""),
-            type: this._selValue(filters, "type", ""),
+            type: singleType,
+            includeTypes: includeTypes,
+            excludeTypes: excludeTypes,
             tags: this._txtValue(filters, "tags"),
             sMode: this._selValue(filters, "tagmode", "auto"),
             users: this._txtValue(filters, "author"),
@@ -983,9 +1042,10 @@ class DefaultExtension extends MProvider {
 
         const titleWords = q.split(" ").filter((x) => x).map((w) => this._norm(w));
         const tagWords = f.tags.split(" ").filter((x) => x);
+        const reqType = (f.includeTypes && f.includeTypes.length === 1) ? f.includeTypes[0] : (f.type || "");
         const keep = (d) => {
-            // 작가 작품 API가 type 파라미터를 무시해도 움짤/일러스트/만화 구분이 되도록 직접 거름
-            if (!this._matchIllustType(d, f.type)) return false;
+            // 작가 작품 API가 type 파라미터를 무시해도 움짤/일러스트/만화 조합이 되도록 직접 거름
+            if (!this._matchIllustType(d, f)) return false;
             if (titleWords.length) {
                 const text = this._norm(d.title) + " " + this._norm(d.series && d.series.title);
                 if (!titleWords.every((w) => text.indexOf(w) >= 0)) return false;
@@ -1006,7 +1066,7 @@ class DefaultExtension extends MProvider {
             const collected = [];
             hasMore = false;
             for (const uid of st.userIds) {
-                const body = await this._json(this._url("/touch/ajax/user/illusts", { id: uid, type: f.type, p: st.userPage }), this._headers(false), "작가 작품");
+                const body = await this._json(this._url("/touch/ajax/user/illusts", { id: uid, type: reqType, p: st.userPage }), this._headers(false), "작가 작품");
                 const part = ((body && body.illusts) || []).filter((d) => d && d.id && !d.is_ad_container);
                 if (part.length) hasMore = true;
                 for (const x of part) collected.push(x);
@@ -1179,12 +1239,11 @@ class DefaultExtension extends MProvider {
                 values: [this._opt("일반 검색", "")].concat(this._modeOptions()),
             },
             {
-                type_name: "SelectFilter", type: "type", name: "작품 종류", state: 0,
-                values: [
-                    this._opt("전체", ""),
-                    this._opt("일러스트", "illust"),
-                    this._opt("만화", "manga"),
-                    this._opt("움짤", "ugoira"),
+                type_name: "GroupFilter", type: "type", name: "작품 종류",
+                state: [
+                    { type_name: "TriState", name: "일러스트", value: "illust", state: 0 },
+                    { type_name: "TriState", name: "만화", value: "manga", state: 0 },
+                    { type_name: "TriState", name: "움짤", value: "ugoira", state: 0 },
                 ],
             },
             {
@@ -1250,4 +1309,4 @@ class DefaultExtension extends MProvider {
             },
         ];
     }
-          }
+}
