@@ -15,7 +15,7 @@ const MAX_OFFSET = 1000000;
 const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9"];
 const BLOCKED_TAGS = [
   "male:amputee", "male:anal", "male:autofellatio", "male:dickgirl_on_male", "male:furry", "male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:snuff", "male:scat", "male:vomit", "male:yaoi",
-  "female:amputee", "female:autofellatio", "female:bbw", "female:coprophagi", "female:dickgirl_on_dickgirl", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot", 
+  "female:amputee", "female:autofellatio", "female:bbw", "female:coprophagi", "female:dickgirl_on_dickgirl", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot",
   "female:snuff", "female:scat", "female:shemale", "female:weight_gain", "mixed:animal_on_animal", "mixed:frottage", "other:3d", "other:3d_imageset"
 ];
 
@@ -258,6 +258,21 @@ const buildFieldTokens = (rawText, prefix) => {
   return tokens;
 };
 
+const mergeSearchTokens = (...chunks) => {
+  const seen = new Set();
+  const result = [];
+  for (const chunk of chunks) {
+    for (const token of String(chunk || "").trim().split(/\s+/).filter(Boolean)) {
+      const key = token.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(token);
+      }
+    }
+  }
+  return result.join(" ");
+};
+
 const is404Error = (err) => {
   if (!err) return false;
   const code = Number(err.statusCode ?? err.status ?? err.code ?? 0);
@@ -347,6 +362,8 @@ class DefaultExtension extends MProvider {
       ),
       sort: this._decodeSavedValue(this.getPref(`latestSort_${this.sourceKey}`), "id_desc") || "id_desc",
       popularSort: this._decodeSavedValue(this.getPref(`popularSort_${this.sourceKey}`), "popular") || "popular",
+      search: this._decodeSavedValue(this.getPref(`latestSearch_${this.sourceKey}`), ""),
+      popularSearch: this._decodeSavedValue(this.getPref(`popularSearch_${this.sourceKey}`), ""),
     };
   }
 
@@ -567,7 +584,7 @@ class DefaultExtension extends MProvider {
     return this.listing(
       page,
       {
-        search: langTokens.join(" "),
+        search: mergeSearchTokens(tp.popularSearch, langTokens.join(" ")),
         categories: tp.popularCategory,
         sort: tp.popularSort || "popular",
       },
@@ -588,7 +605,7 @@ class DefaultExtension extends MProvider {
     return this.listing(
       page,
       {
-        search: langTokens.join(" "),
+        search: mergeSearchTokens(tp.search, langTokens.join(" ")),
         categories: tp.category,
         sort: tp.sort || "id_desc",
       },
@@ -616,11 +633,22 @@ class DefaultExtension extends MProvider {
     const mergedLangs = [...new Set(includedLanguages)];
     const mergedExcludedLangs = [...new Set(excludedLanguages)];
 
+    const extraTokens = [];
+    for (const [key, _label, prefix] of TAG_INPUT_FIELDS) {
+      const val = getTextFilterValue(filters, key);
+      if (val) {
+        extraTokens.push(...buildFieldTokens(val, prefix));
+      }
+    }
+
+    const savedSearch = mergeSearchTokens(normalizedQuery, extraTokens.join(" "));
+
     let notice = "";
     if (page === 1 && filters) {
       const catLabel = getCategoryLabel(mergedCategories, mergedExcludedCategories);
       const langLabel = getLanguageLabel(mergedLangs.join(","), mergedExcludedLangs.join(","));
-      const summary = `${catLabel} · ${langLabel} · ${effectiveSort}`;
+      const tagSummary = savedSearch ? ` · ${savedSearch}` : "";
+      const summary = `${catLabel} · ${langLabel} · ${effectiveSort}${tagSummary}`;
 
       if (action === "1") {
         this.setPref(`popularCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
@@ -634,6 +662,7 @@ class DefaultExtension extends MProvider {
           this._encodeSavedValue(mergedExcludedLangs.join(","))
         );
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
+        this.setPref(`popularSearch_${this.sourceKey}`, this._encodeSavedValue(savedSearch));
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
         this.setPref(`latestCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
@@ -647,6 +676,7 @@ class DefaultExtension extends MProvider {
           this._encodeSavedValue(mergedExcludedLangs.join(","))
         );
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
+        this.setPref(`latestSearch_${this.sourceKey}`, this._encodeSavedValue(savedSearch));
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
@@ -654,6 +684,7 @@ class DefaultExtension extends MProvider {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
+        this.setPref(`popularSearch_${this.sourceKey}`, "");
         notice = "[인기 탭 기본값 복원]";
       } else if (action === "4") {
         this.setPref(`latestCategory_${this.sourceKey}`, "");
@@ -661,6 +692,7 @@ class DefaultExtension extends MProvider {
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
+        this.setPref(`latestSearch_${this.sourceKey}`, "");
         notice = "[최신 탭 기본값 복원]";
       } else if (action === "5") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
@@ -668,24 +700,18 @@ class DefaultExtension extends MProvider {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
+        this.setPref(`popularSearch_${this.sourceKey}`, "");
         this.setPref(`latestCategory_${this.sourceKey}`, "");
         this.setPref(`latestExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
+        this.setPref(`latestSearch_${this.sourceKey}`, "");
         notice = "[두 탭 모두 기본값 복원]";
       }
     }
 
-    const extraTokens = [];
-    for (const [key, _label, prefix] of TAG_INPUT_FIELDS) {
-      const val = getTextFilterValue(filters, key);
-      if (val) {
-        extraTokens.push(...buildFieldTokens(val, prefix));
-      }
-    }
-
-    const parts = [normalizedQuery, ...extraTokens].filter(Boolean);
+    const parts = [savedSearch].filter(Boolean);
     const joined = parts.join(" ");
     const primaryLang = mergedLangs[0] || "";
     if (primaryLang && !/(?:^|\s)-?language:/i.test(joined)) {
