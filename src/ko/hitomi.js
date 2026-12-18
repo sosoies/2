@@ -66,6 +66,15 @@ const HITOMI_TEXT = [
   ["tag", "태그"]
 ];
 
+const TAB_ACTIONS = [
+  ["0", "저장하지 않음"],
+  ["1", "선택한 필터를 인기 탭에 저장"],
+  ["2", "선택한 필터를 최신 탭에 저장"],
+  ["3", "인기 탭 기본값 복원"],
+  ["4", "최신 탭 기본값 복원"],
+  ["5", "두 탭 모두 기본값 복원"],
+];
+
 const HITOMI_STATE = { gg: null, ggAt: 0, version: null, versionAt: 0, search: null, koToEn: null };
 
 function getHitomiKoToEnMap() {
@@ -120,8 +129,16 @@ function parseExcludeTagRules(rawList) {
 }
 
 class DefaultExtension extends MProvider {
+  constructor() {
+    super();
+    this._memPref = {};
+  }
+
   get supportsLatest() { return !0; }
   get baseUrl() { return "https://hitomi.la"; }
+  get sourceKey() {
+    return String(this.source?.id || "hitomi");
+  }
   get language() {
     const e = String((new SharedPreferences).get("language") || "korean").trim().toLowerCase();
     return /^[a-z]+$/.test(e) ? e : "korean";
@@ -131,6 +148,54 @@ class DefaultExtension extends MProvider {
   }
   get defaultExcludesEnabled() {
     return true;
+  }
+
+  getPref(key) {
+    try {
+      const sp = new SharedPreferences();
+      let val;
+      if (typeof sp.getString === "function") val = sp.getString(key, "");
+      if ((val === null || val === undefined || val === "") && typeof sp.get === "function") {
+        val = sp.get(key);
+      }
+      if (val !== null && val !== undefined && String(val).trim() !== "") {
+        return String(val).trim();
+      }
+    } catch (_err) {}
+    return Object.prototype.hasOwnProperty.call(this._memPref, key)
+      ? String(this._memPref[key] ?? "").trim()
+      : "";
+  }
+
+  setPref(key, val) {
+    const str = String(val ?? "");
+    this._memPref[key] = str;
+    try {
+      const sp = new SharedPreferences();
+      if (typeof sp.setString === "function") sp.setString(key, str);
+      if (typeof sp.set === "function") sp.set(key, str);
+    } catch (_err) {}
+  }
+
+  _decodeSavedValue(raw, fallback = "") {
+    if (raw === undefined || raw === null || raw === "") return fallback;
+    if (raw === "__ALL__") return "";
+    return raw;
+  }
+
+  _encodeSavedValue(val) {
+    return val === "" ? "__ALL__" : String(val);
+  }
+
+  get tabParams() {
+    return {
+      language: this._decodeSavedValue(this.getPref(`latestLanguage_${this.sourceKey}`), ""),
+      popularLanguage: this._decodeSavedValue(this.getPref(`popularLanguage_${this.sourceKey}`), ""),
+      sort: this._decodeSavedValue(this.getPref(`latestSort_${this.sourceKey}`), "index") || "index",
+      popularSort: this._decodeSavedValue(this.getPref(`popularSort_${this.sourceKey}`), "year") || "year",
+      types: this._decodeSavedValue(this.getPref(`latestTypes_${this.sourceKey}`), ""),
+      popularTypes: this._decodeSavedValue(this.getPref(`popularTypes_${this.sourceKey}`), ""),
+    };
   }
 
   readStore(key) {
@@ -396,7 +461,17 @@ class DefaultExtension extends MProvider {
   }
   selected(e, t) {
     const a = e.find(e => e.type === t);
-    return a && a.values ? a.values[a.state || 0]?.value ?? "" : "";
+    if (!a) return "";
+    const vals = Array.isArray(a.values) ? a.values : [];
+    const raw = a.state !== undefined && a.state !== null ? a.state : a.value;
+    if (raw && typeof raw === "object" && "value" in raw) return String(raw.value ?? "");
+    if (vals.length) {
+      const idx = Number(raw);
+      if (Number.isInteger(idx) && idx >= 0 && idx < vals.length) {
+        return String(vals[idx]?.value ?? "");
+      }
+    }
+    return raw !== undefined && raw !== null ? String(raw) : "";
   }
   textOf(e, t) { return String(e.find(e => e.type === t)?.state ?? "").trim(); }
   plan(e, t) {
@@ -450,23 +525,133 @@ class DefaultExtension extends MProvider {
     return i;
   }
   async getPopular(e) {
-    const t = await this.nozomi("popular", "year", this.language, e);
+    const tp = this.tabParams;
+    const lang = tp.popularLanguage || this.language;
+    const sortKey = HITOMI_SORTS[tp.popularSort] ? tp.popularSort : "year";
+    const [area, tag] = HITOMI_SORTS[sortKey];
+    const positive = [];
+    if (lang && lang !== "all") positive.push(`language:${lang}`);
+    if (tp.popularTypes) {
+      for (const ty of tp.popularTypes.split(",").map(s => s.trim()).filter(Boolean)) {
+        positive.push(`type:${ty}`);
+      }
+    }
+    if (positive.length > 1 || (area && area !== "popular")) {
+      const ids = await this.searchIds({
+        positive,
+        negative: [],
+        area: area || "popular",
+        tag: tag || "year",
+        language: lang,
+        languages: [lang],
+        random: sortKey === "random",
+      });
+      return this.pages(ids.slice(25 * (e - 1), 25 * e), 25 * e < ids.length);
+    }
+    const t = await this.nozomi(area || "popular", tag || "year", lang, e);
     return this.pages(t, t.length >= 25);
   }
   async getLatestUpdates(e) {
-    const t = await this.nozomi(null, "index", this.language, e);
+    const tp = this.tabParams;
+    const lang = tp.language || this.language;
+    const sortKey = HITOMI_SORTS[tp.sort] ? tp.sort : "index";
+    const [area, tag] = HITOMI_SORTS[sortKey];
+    const positive = [];
+    if (tp.types) {
+      for (const ty of tp.types.split(",").map(s => s.trim()).filter(Boolean)) {
+        positive.push(`type:${ty}`);
+      }
+    }
+    if (positive.length || area) {
+      const ids = await this.searchIds({
+        positive,
+        negative: [],
+        area,
+        tag,
+        language: lang,
+        languages: [lang],
+        random: sortKey === "random",
+      });
+      return this.pages(ids.slice(25 * (e - 1), 25 * e), 25 * e < ids.length);
+    }
+    const t = await this.nozomi(area, tag, lang, e);
     return this.pages(t, t.length >= 25);
   }
   async search(e, t, a) {
-    const n = this.plan(e || "", a || []);
-    if (!n.positive.length && !n.negative.length && !n.random && n.languages.length < 2) {
-      const e = await this.nozomi(n.area, n.tag, n.language, t);
-      return this.pages(e, e.length >= 25);
+    const filters = a || [];
+    const action = this.selected(filters, "tabSave") || "0";
+    const checkedLangs = (filters.find(f => "language" === f.type)?.state || [])
+      .filter(f => f.state)
+      .map(f => f.value);
+    const sortKey = HITOMI_SORTS[this.selected(filters, "sort")] ? this.selected(filters, "sort") : "index";
+    const typeGroup = filters.find(f => "type" === f.type)?.state || [];
+    const includedTypes = typeGroup.filter(f => 1 === f.state).map(f => f.value);
+
+    let notice = "";
+    if (t === 1 && filters.length) {
+      const langVal = checkedLangs.includes("all") ? "all" : (checkedLangs[0] || "");
+      const typesVal = [...new Set(includedTypes)].join(",");
+      const summary = `${langVal || "기본"} · ${sortKey}${typesVal ? ` · ${typesVal}` : ""}`;
+
+      if (action === "1") {
+        this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
+        this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
+        this.setPref(`popularTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
+        notice = `[인기 탭 저장] ${summary}`;
+      } else if (action === "2") {
+        this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
+        this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
+        this.setPref(`latestTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
+        notice = `[최신 탭 저장] ${summary}`;
+      } else if (action === "3") {
+        this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularSort_${this.sourceKey}`, "");
+        this.setPref(`popularTypes_${this.sourceKey}`, "");
+        notice = "[인기 탭 기본값 복원]";
+      } else if (action === "4") {
+        this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestSort_${this.sourceKey}`, "");
+        this.setPref(`latestTypes_${this.sourceKey}`, "");
+        notice = "[최신 탭 기본값 복원]";
+      } else if (action === "5") {
+        this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularSort_${this.sourceKey}`, "");
+        this.setPref(`popularTypes_${this.sourceKey}`, "");
+        this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestSort_${this.sourceKey}`, "");
+        this.setPref(`latestTypes_${this.sourceKey}`, "");
+        notice = "[두 탭 모두 기본값 복원]";
+      }
     }
-    const s = JSON.stringify(n);
-    HITOMI_STATE.search && HITOMI_STATE.search.key === s && 1 !== t || (HITOMI_STATE.search = { key: s, ids: await this.searchIds(n) });
-    const r = HITOMI_STATE.search.ids;
-    return this.pages(r.slice(25 * (t - 1), 25 * t), 25 * t < r.length);
+
+    const n = this.plan(e || "", filters);
+    let result;
+    if (!n.positive.length && !n.negative.length && !n.random && n.languages.length < 2) {
+      const ids = await this.nozomi(n.area, n.tag, n.language, t);
+      result = await this.pages(ids, ids.length >= 25);
+    } else {
+      const s = JSON.stringify(n);
+      HITOMI_STATE.search && HITOMI_STATE.search.key === s && 1 !== t || (HITOMI_STATE.search = { key: s, ids: await this.searchIds(n) });
+      const r = HITOMI_STATE.search.ids;
+      result = await this.pages(r.slice(25 * (t - 1), 25 * t), 25 * t < r.length);
+    }
+
+    if (notice) {
+      result.list = [
+        {
+          name: notice,
+          link: "/galleries/0.html",
+          imageUrl: "",
+          author: "",
+          artist: "",
+          genre: [],
+          description: "",
+          status: 1,
+        },
+        ...result.list,
+      ];
+    }
+    return result;
   }
   isGalleryExcluded(gallery) {
     if (!this.defaultExcludesEnabled) return false;
@@ -614,8 +799,15 @@ class DefaultExtension extends MProvider {
       },
       t("쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다."),
       ...HITOMI_TEXT.map(([t, a]) => e(t, a)),
-      t("예: female:big_breasts -type:manga language:korean"),
-      e("raw", "직접 입력")
+      t("예: female:big_breasts -type:anime language:korean"),
+      e("raw", "직접 입력"),
+      {
+        type_name: "SelectFilter",
+        type: "tabSave",
+        name: "인기/최신 탭 저장",
+        state: 0,
+        values: TAB_ACTIONS.map(([value, name]) => ({ type_name: "SelectOption", name, value }))
+      }
     ];
   }
   getSourcePreferences() {
