@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.5",
+    version: "1.3.9",
   }
 ];
 
@@ -41,6 +41,14 @@ const BLOCKED_USER_IDS = [
 ];
 // ==========================================
 
+// 확장 설정에서 추가/제거하는 제외 태그 (목록은 getString/setString 전용 저장소에 보관)
+const STORE_TAG_LINKS = "pixiv_custom_block_tags";
+const STORE_TAG_ADD_N = "pixiv_tag_add_n";
+const STORE_TAG_REM_N = "pixiv_tag_rem_n";
+const STORE_TAG_READY = "pixiv_tag_ready";
+// 설정 값을 읽는 동안 getSourcePreferences가 다시 불리는 것(재진입)을 막는 표시
+const PX_TAG_STATE = { busy: false };
+
 const F = {
     SPECIAL: 1,
     TYPE: 2,
@@ -60,6 +68,127 @@ class DefaultExtension extends MProvider {
         } catch (e) {
             return def;
         }
+    }
+
+    // ───────────── 제외 태그 추가/제거 (확장 설정) ─────────────
+    // - 목록·검색에서는 저장된 목록만 읽음 (설정 키를 읽지 않음)
+    // - 설정 화면에서 입력/선택한 값(get)은 getSourcePreferences 안에서만 읽어 반영
+    _readStore(key) {
+        try { return String((new SharedPreferences()).getString(key, "") || ""); } catch (e) { return ""; }
+    }
+
+    _writeStore(key, value) {
+        try { (new SharedPreferences()).setString(key, value); } catch (e) {}
+    }
+
+    _readJson(key, fallback) {
+        try {
+            const v = this._readStore(key);
+            if (!v) return fallback;
+            let parsed = JSON.parse(v);
+            if (typeof parsed === "string") {
+                try { parsed = JSON.parse(parsed); } catch (eInner) {}
+            }
+            return parsed != null ? parsed : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    _setting(key) {
+        try { return (new SharedPreferences()).get(key); } catch (e) { return null; }
+    }
+
+    // 입력창/선택창의 키에 번호를 붙여, 처리한 뒤 번호를 올려서 입력·선택 상태를 비움
+    _tagAddKey() {
+        return "pixiv_tag_add_" + (parseInt(this._readStore(STORE_TAG_ADD_N), 10) || 0);
+    }
+
+    _tagRemoveKey(items) {
+        let h = 0;
+        const str = (items || []).map((t) => t.id + "=" + t.label).join("|");
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+        return "pixiv_tag_remove_" + (parseInt(this._readStore(STORE_TAG_REM_N), 10) || 0) + "_" + (h >>> 0).toString(36);
+    }
+
+    // 쉼표·줄바꿈으로 구분한 태그 입력을 {id(정규화), label(입력 원문)} 목록으로 변환
+    _parseTagInput(text) {
+        const raw = typeof text === "string" ? text.trim() : "";
+        if (!raw) return [];
+        const out = [];
+        for (const item of raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)) {
+            const id = this._norm(item).trim();
+            if (id) out.push({ id: id, label: item });
+        }
+        return out;
+    }
+
+    // 저장된 제외 태그 목록 (읽기 전용, 목록·검색에서 사용)
+    _customBlockedTags() {
+        const memo = this._tagsMemo;
+        if (memo && Date.now() - memo.at < 3000) return memo.list;
+        let tags = this._readJson(STORE_TAG_LINKS, []);
+        tags = Array.isArray(tags) ? tags.filter((t) => t && typeof t.id === "string" && t.id) : [];
+        this._tagsMemo = { at: Date.now(), list: tags };
+        return tags;
+    }
+
+    // 설정 화면에서 입력·선택한 내용을 저장 목록에 반영 (getSourcePreferences 안에서만 호출)
+    _syncBlockedTags() {
+        const valid = (t) => t && typeof t.id === "string" && t.id;
+        let tags = this._readJson(STORE_TAG_LINKS, []);
+        tags = Array.isArray(tags) ? tags.filter(valid) : [];
+
+        // 설정 키가 앱에 등록되기 전(첫 실행)이거나, 설정 값을 읽는 중 다시 불린 경우에는 읽지 않음
+        if (this._readStore(STORE_TAG_READY) !== "1") return tags;
+        if (PX_TAG_STATE.busy) return tags;
+
+        PX_TAG_STATE.busy = true;
+        try {
+            let changed = false;
+
+            const marked = tags.length ? this._setting(this._tagRemoveKey(tags)) : null;
+            if (Array.isArray(marked) && marked.length) {
+                tags = tags.filter((t) => marked.indexOf(t.id) === -1);
+                changed = true;
+                this._writeStore(STORE_TAG_REM_N, String((parseInt(this._readStore(STORE_TAG_REM_N), 10) || 0) + 1));
+            }
+
+            const added = this._parseTagInput(this._setting(this._tagAddKey()));
+            if (added.length) {
+                for (const item of added) {
+                    for (let i = 0; i < tags.length; i++) {
+                        if (tags[i].id === item.id) {
+                            item.label = item.label || tags[i].label;
+                            tags.splice(i, 1);
+                            break;
+                        }
+                    }
+                    tags.push(item);
+                }
+                this._writeStore(STORE_TAG_ADD_N, String((parseInt(this._readStore(STORE_TAG_ADD_N), 10) || 0) + 1));
+                changed = true;
+            }
+
+            if (changed) {
+                this._writeStore(STORE_TAG_LINKS, JSON.stringify(tags));
+                this._tagsMemo = null;
+            }
+        } finally {
+            PX_TAG_STATE.busy = false;
+        }
+        return tags;
+    }
+
+    // 코드에 적어 둔 BLOCKED_TAGS + 설정에서 추가한 제외 태그 (정규화된 목록)
+    _blockedTagList() {
+        let custom = [];
+        try { custom = this._customBlockedTags(); } catch (e) {}
+        const c = this._blockCache;
+        if (c && c.src === custom) return c.list;
+        const list = this._blockedWords(BLOCKED_TAGS.concat(custom.map((t) => t.id)));
+        this._blockCache = { src: custom, list: list };
+        return list;
     }
 
     _tabKey(tab) {
@@ -231,7 +360,7 @@ class DefaultExtension extends MProvider {
         const author = this._norm(ad.user_name || ad.userName || q.userName);
         if (author && this._blockedWords(BLOCKED_AUTHORS).some((w) => author.indexOf(w) >= 0)) return true;
 
-        const blockedTags = this._blockedWords(BLOCKED_TAGS);
+        const blockedTags = this._blockedTagList();
         if (blockedTags.length) {
             const tags = Array.isArray(q.tags) ? q.tags : [];
             for (const t of tags) {
@@ -452,20 +581,68 @@ class DefaultExtension extends MProvider {
         );
     }
 
+    async _getRes(url, headers) {
+        return await new Client().get(url, headers || this._headers(false));
+    }
+
     // 웹 랭킹 JSON(/ranking.php?mode=...&p=...&format=json) 로더 (남성 인기 등 touch API 미지원 모드용)
+    // 응답이 JSON이 아니면 요청 방식을 바꿔 다시 시도하고, 마지막에는 랭킹 페이지 HTML에서 작품 번호를 읽음
     async _fetchWebRankingIds(mode, page) {
-        const h = this._headers(true);
-        const url = this._url("/ranking.php", { mode: mode, p: page, format: "json" });
-        const body = await this._get(url, h);
-        let j;
-        try {
-            j = JSON.parse(body);
-        } catch (e) {
-            throw new Error("Pixiv 랭킹 응답을 해석할 수 없습니다. (로그인 쿠키 만료 또는 R-18 권한 여부를 확인해 주세요)");
+        if (mode.indexOf("_r18") >= 0 && !this._cookie()) {
+            throw new Error("R-18 랭킹을 보려면 로그인 쿠키(PHPSESSID)가 필요합니다. 확장 설정에서 입력해 주세요.");
         }
-        if (j.error) throw new Error("Pixiv API 오류: " + (j.message || "랭킹을 찾을 수 없습니다."));
-        const contents = Array.isArray(j.contents) ? j.contents : [];
-        return contents.map((c) => c && c.illust_id).filter((id) => id !== undefined && id !== null).map(String);
+        const rankingReferer = PX_BASE + "/ranking.php?mode=" + mode;
+        const attempts = [
+            { url: this._url("/ranking.php", { mode: mode, p: page, format: "json" }), xhr: true },
+            { url: PX_BASE + "/ranking.php?mode=" + encodeURIComponent(mode) + "&p=" + page + "&format=json", xhr: false },
+        ];
+        let last = "";
+        for (const at of attempts) {
+            const h = this._headers(true);
+            h["Referer"] = rankingReferer;
+            if (!at.xhr) delete h["X-Requested-With"];
+            let res;
+            try {
+                res = await this._getRes(at.url, h);
+            } catch (e) {
+                last = "요청 실패: " + String(e);
+                continue;
+            }
+            const text = String((res && res.body) || "").replace(/^\uFEFF/, "").trim();
+            let j = null;
+            try { j = JSON.parse(text); } catch (e) {}
+            if (j && typeof j === "object") {
+                if (j.error) throw new Error("Pixiv API 오류: " + (j.message || (typeof j.error === "string" ? j.error : "랭킹을 찾을 수 없습니다.")));
+                const contents = Array.isArray(j.contents) ? j.contents : [];
+                return contents.map((c) => c && c.illust_id).filter((id) => id !== undefined && id !== null).map(String);
+            }
+            last = "HTTP " + (res && res.statusCode) + ", 응답 앞부분: " + text.replace(/\s+/g, " ").slice(0, 80);
+        }
+
+        // 마지막 수단: 랭킹 페이지 HTML에서 작품 번호 읽기
+        try {
+            const h = this._headers(true);
+            h["Referer"] = rankingReferer;
+            h["Accept"] = "text/html,application/xhtml+xml";
+            delete h["X-Requested-With"];
+            const res = await this._getRes(PX_BASE + "/ranking.php?mode=" + encodeURIComponent(mode) + "&p=" + page, h);
+            const html = String((res && res.body) || "");
+            const ids = [];
+            const seenIds = {};
+            const re = /data-id="(\d+)"/g;
+            let m;
+            while ((m = re.exec(html))) {
+                if (!seenIds[m[1]]) {
+                    seenIds[m[1]] = 1;
+                    ids.push(m[1]);
+                }
+            }
+            if (ids.length) return ids;
+            last += " / 랭킹 페이지에서도 작품을 찾지 못함 (HTTP " + (res && res.statusCode) + ")";
+        } catch (e) {
+            last += " / 랭킹 페이지 요청 실패";
+        }
+        throw new Error("Pixiv 랭킹 응답을 해석할 수 없습니다. (" + last + ") 로그인 쿠키 만료 또는 R-18 권한 여부를 확인해 주세요.");
     }
 
     async _fetchRanking(mode, typeFilter, page, seen) {
@@ -1399,6 +1576,19 @@ class DefaultExtension extends MProvider {
     }
 
     getSourcePreferences() {
+        // 설정 화면에서 입력·선택한 제외 태그를 먼저 반영 (설정 값을 읽는 중 다시 불린 경우는 건너뜀)
+        let customTags = [];
+        try {
+            if (!PX_TAG_STATE.busy) this._syncBlockedTags();
+            const saved = this._readJson(STORE_TAG_LINKS, []);
+            customTags = Array.isArray(saved) ? saved.filter((t) => t && typeof t.id === "string" && t.id) : [];
+        } catch (e) {
+            customTags = [];
+        }
+        const view = customTags.slice().reverse();
+        // 이 목록이 한 번 반환된 이후부터 설정 값을 읽음 (등록 전에 읽으면 오류가 남)
+        if (!PX_TAG_STATE.busy) this._writeStore(STORE_TAG_READY, "1");
+
         return [
             {
                 key: "pref_image_quality",
@@ -1418,6 +1608,27 @@ class DefaultExtension extends MProvider {
                     value: "",
                     dialogTitle: "PHPSESSID 또는 쿠키 전체",
                     dialogMessage: "기본: F12 > Application > Cookies > PHPSESSID 값만 넣어도 됩니다.\n맞춤 추천이 사이트와 다르면: F12 > Network 탭에서 pixiv 요청을 하나 눌러 Request Headers의 Cookie 값 전체를 넣으세요.",
+                },
+            },
+            {
+                key: this._tagAddKey(),
+                editTextPreference: {
+                    title: "➕ 제외 태그 추가",
+                    summary: "목록·검색 결과에서 숨길 태그를 추가합니다. 쉼표나 줄바꿈으로 여러 개를 한 번에 넣을 수 있습니다.",
+                    dialogTitle: "제외 태그 추가",
+                    dialogMessage: "Pixiv 태그 이름과 정확히 같아야 합니다 (대소문자·전각/반각은 무시). 예: NTR, AI生成",
+                    text: "",
+                    value: "",
+                },
+            },
+            {
+                key: this._tagRemoveKey(customTags),
+                multiSelectListPreference: {
+                    title: "➖ 제외 태그 제거",
+                    summary: "추가해 둔 제외 태그 중 지울 것을 선택하고 확인을 누르세요.",
+                    entries: view.map((t) => t.label || t.id),
+                    entryValues: view.map((t) => t.id),
+                    values: [],
                 },
             },
         ];
