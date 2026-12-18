@@ -606,14 +606,14 @@ class DefaultExtension extends MProvider {
       {
         type_name: "GroupFilter",
         type: "language",
-        name: `언어 (여러 선택 가능, 없으면 기본 ${this.language})`,
+        name: `언어 (기본 ${this.language})`,
         state: HITOMI_LANGS.map(([e, t]) => ({ type_name: "CheckBox", name: t, value: e, state: !1 }))
       },
       e("language_custom", "언어 직접 입력 (nozomi 이름, 예: thai)"),
       {
         type_name: "GroupFilter",
         type: "type",
-        name: "종류 (포함 하나면 그것만, 여럿이면 나머지 제외)",
+        name: "종류",
         state: HITOMI_TYPES.map(([e, t]) => ({ type_name: "TriState", name: t, value: e, state: 0 }))
       },
       t("아래는 쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다. 띄어쓰기는 그대로 써도 됩니다."),
