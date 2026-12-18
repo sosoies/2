@@ -617,7 +617,7 @@ class DefaultExtension extends MProvider {
       },
       t("쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다."),
       ...HITOMI_TEXT.map(([t, a]) => e(t, a)),
-      t("hitomi 검색식을 그대로 씁니다 (예: female:big_breasts -type:manga language:korean)."),
+      t("사용자 정의: hitomi 검색식을 그대로 씁니다 (예: female:big_breasts -type:anime language:thai)."),
       e("raw", "직접 입력")
     ];
   }
