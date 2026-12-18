@@ -402,9 +402,7 @@ class DefaultExtension extends MProvider {
   plan(e, t) {
     const a = HITOMI_SORTS[this.selected(t, "sort")] ? this.selected(t, "sort") : "index",
       [n, s] = HITOMI_SORTS[a],
-      r = this.textOf(t, "language_custom").toLowerCase();
-    if (r && !/^[a-z]+$/.test(r)) throw new Error("언어는 영문 소문자 이름으로 입력하세요 (예: thai).");
-    const i = (t.find(e => "language" === e.type)?.state || []).filter(e => e.state).map(e => e.value).concat(r || []),
+      i = (t.find(e => "language" === e.type)?.state || []).filter(e => e.state).map(e => e.value),
       o = i.includes("all") ? ["all"] : [...new Set(i)];
     o.length || o.push(this.language);
     const l = o.length > 1 ? "all" : o[0],
@@ -608,7 +606,6 @@ class DefaultExtension extends MProvider {
         name: `언어 (기본 ${this.language})`,
         state: HITOMI_LANGS.map(([e, t]) => ({ type_name: "CheckBox", name: t, value: e, state: !1 }))
       },
-      e("language_custom", "언어 입력"),
       {
         type_name: "GroupFilter",
         type: "type",
@@ -617,7 +614,7 @@ class DefaultExtension extends MProvider {
       },
       t("쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다."),
       ...HITOMI_TEXT.map(([t, a]) => e(t, a)),
-      t("사용자 정의: hitomi 검색식을 그대로 씁니다 (예: female:big_breasts -type:anime language:thai)."),
+      t("예: female:big_breasts -type:manga language:korean"),
       e("raw", "직접 입력")
     ];
   }
