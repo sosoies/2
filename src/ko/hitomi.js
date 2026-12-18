@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Hitomi",
     baseUrl: "https://hitomi.la",
-    version: "1.0.0",
+    version: "1.0.1",
   }
 ];
 
@@ -187,6 +187,61 @@ class DefaultExtension extends MProvider {
     return val === "" ? "__ALL__" : String(val);
   }
 
+  // 탭에 저장된 태그 입력(JSON) -> 객체
+  _decodeSavedText(raw) {
+    if (!raw) return {};
+    try {
+      let parsed = JSON.parse(raw);
+      if (typeof parsed === "string") parsed = JSON.parse(parsed);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  // 필터의 텍스트 입력 + 검색창 입력을 저장용 객체로 수집
+  collectTextFilters(query, filters) {
+    const obj = {};
+    for (const [type] of HITOMI_TEXT) {
+      const v = this.textOf(filters, type);
+      if (v) obj[type] = v;
+    }
+    const raw = this.textOf(filters, "raw");
+    if (raw) obj.raw = raw;
+    const q = String(query || "").trim();
+    if (q) obj.q = q;
+    return obj;
+  }
+
+  // 저장된 텍스트 객체 -> 검색 조건 배열 (앞에 - 가 붙으면 제외 조건)
+  savedTextTerms(obj) {
+    const out = [];
+    if (!obj || typeof obj !== "object") return out;
+    for (const [type] of HITOMI_TEXT) {
+      for (const a of String(obj[type] || "").split(",")) {
+        const t = this.normalizeKoreanTags(a.trim().toLowerCase()).trim();
+        if (t && t !== "-") {
+          out.push((t.startsWith("-") ? "-" : "") + type + ":" + t.replace(/^-/, "").trim().replace(/\s+/g, "_"));
+        }
+      }
+    }
+    for (const k of ["raw", "q"]) {
+      if (!obj[k]) continue;
+      out.push(...this.normalizeGenderTags(String(obj[k])).toLowerCase().split(/\s+/).filter(Boolean));
+    }
+    return out;
+  }
+
+  _applyTerms(terms, positive, negative) {
+    for (const term of terms) {
+      if (term.startsWith("-")) {
+        if (term.length > 1) negative.push(term.slice(1));
+      } else {
+        positive.push(term);
+      }
+    }
+  }
+
   get tabParams() {
     return {
       language: this._decodeSavedValue(this.getPref(`latestLanguage_${this.sourceKey}`), ""),
@@ -197,6 +252,8 @@ class DefaultExtension extends MProvider {
       popularSort: this._decodeSavedValue(this.getPref(`popularSort_${this.sourceKey}`), "year") || "year",
       types: this._decodeSavedValue(this.getPref(`latestTypes_${this.sourceKey}`), ""),
       popularTypes: this._decodeSavedValue(this.getPref(`popularTypes_${this.sourceKey}`), ""),
+      text: this._decodeSavedText(this.getPref(`latestText_${this.sourceKey}`)),
+      popularText: this._decodeSavedText(this.getPref(`popularText_${this.sourceKey}`)),
     };
   }
 
@@ -547,7 +604,10 @@ class DefaultExtension extends MProvider {
         if (exLang !== "all") negative.push(`language:${exLang}`);
       }
     }
-    if (positive.length > 1 || negative.length || (area && area !== "popular")) {
+    // 저장된 태그 입력 조합 반영
+    this._applyTerms(this.savedTextTerms(tp.popularText), positive, negative);
+    const hasFilter = positive.some(p => !p.startsWith("language:")) || negative.length > 0 || (area && area !== "popular");
+    if (hasFilter) {
       const ids = await this.searchIds({
         positive,
         negative,
@@ -579,7 +639,13 @@ class DefaultExtension extends MProvider {
         if (exLang !== "all") negative.push(`language:${exLang}`);
       }
     }
+    // 저장된 태그 입력 조합 반영
+    this._applyTerms(this.savedTextTerms(tp.text), positive, negative);
     if (positive.length || negative.length || area) {
+      // 추가순 정렬로 태그 검색 시 언어 조건이 빠지지 않도록 보정
+      if (lang && lang !== "all" && !area && tag === "index" && positive.length && !positive.some(p => p.startsWith("language:"))) {
+        positive.unshift(`language:${lang}`);
+      }
       const ids = await this.searchIds({
         positive,
         negative,
@@ -609,41 +675,53 @@ class DefaultExtension extends MProvider {
       const langVal = checkedLangs.includes("all") ? "all" : (checkedLangs[0] || "");
       const excLangVal = excludedLangs.join(",");
       const typesVal = [...new Set(includedTypes)].join(",");
-      const summary = `${langVal || "기본"}${excLangVal ? ` (-${excLangVal})` : ""} · ${sortKey}${typesVal ? ` · ${typesVal}` : ""}`;
+      const textObj = this.collectTextFilters(e, filters);
+      const textVal = JSON.stringify(textObj);
+      const textKeys = Object.keys(textObj);
+      const textSummary = textKeys.length
+        ? ` · ${textKeys.map(k => `${k}=${textObj[k]}`).join(" ")}`
+        : "";
+      const summary = `${langVal || "기본"}${excLangVal ? ` (-${excLangVal})` : ""} · ${sortKey}${typesVal ? ` · ${typesVal}` : ""}${textSummary}`;
 
       if (action === "1") {
         this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
         this.setPref(`popularExcludedLanguage_${this.sourceKey}`, this._encodeSavedValue(excLangVal));
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
         this.setPref(`popularTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
+        this.setPref(`popularText_${this.sourceKey}`, textVal);
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
         this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
         this.setPref(`latestExcludedLanguage_${this.sourceKey}`, this._encodeSavedValue(excLangVal));
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
         this.setPref(`latestTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
+        this.setPref(`latestText_${this.sourceKey}`, textVal);
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`popularTypes_${this.sourceKey}`, "");
+        this.setPref(`popularText_${this.sourceKey}`, "");
         notice = "[인기 탭 기본값 복원]";
       } else if (action === "4") {
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         this.setPref(`latestTypes_${this.sourceKey}`, "");
+        this.setPref(`latestText_${this.sourceKey}`, "");
         notice = "[최신 탭 기본값 복원]";
       } else if (action === "5") {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`popularTypes_${this.sourceKey}`, "");
+        this.setPref(`popularText_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         this.setPref(`latestTypes_${this.sourceKey}`, "");
+        this.setPref(`latestText_${this.sourceKey}`, "");
         notice = "[두 탭 모두 기본값 복원]";
       }
     }
