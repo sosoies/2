@@ -1256,8 +1256,8 @@ class DefaultExtension extends MProvider {
             {
                 type_name: "SelectFilter", type: "ai", name: "AI 생성 작품", state: 0,
                 values: [
-                    this._opt("표시 (전체)", ""),
-                    this._opt("AI 생성 작품 숨기기", "1"),
+                    this._opt("표시", ""),
+                    this._opt("숨기기", "1"),
                 ],
             },
             { type_name: "TextFilter", type: "tags", name: "태그", state: "" },
