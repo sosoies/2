@@ -17,8 +17,6 @@ const BLOCKED_TAGS = [
   "male:amputee", "male:anal", "male:autofellatio", "male:dickgirl_on_male", "male:furry", "male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:snuff", "male:scat", "male:vomit", "male:yaoi",
   "female:amputee", "female:autofellatio", "female:bbw", "female:coprophagi", "female:dickgirl_on_dickgirl", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot", 
   "female:snuff", "female:scat", "female:shemale", "female:weight_gain", "mixed:animal_on_animal", "mixed:frottage", "other:3d", "other:3d_imageset"
-  
-  
 ];
 
 const CATEGORIES = [
@@ -117,6 +115,18 @@ const checkBoxGroupFilter = (type, name, entries) => ({
   })),
 });
 
+const triStateGroupFilter = (type, name, entries) => ({
+  type_name: "GroupFilter",
+  type,
+  name,
+  state: entries.map(([value, label]) => ({
+    type_name: "TriState",
+    name: label,
+    value,
+    state: 0,
+  })),
+});
+
 const flattenFilters = (raw) => {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw;
@@ -189,22 +199,47 @@ const getCheckedValues = (filters, type) => {
     .filter(Boolean);
 };
 
-const getCategoryLabel = (categoryValue) => {
-  const parts = String(categoryValue || "")
-    .split(",")
-    .map((s) => s.trim())
+const getTriStateValues = (filters, type, targetState) => {
+  const found = findFilterItem(filters, type);
+  const rawState = found?.state;
+  if (!Array.isArray(rawState)) return [];
+  return rawState
+    .filter((entry) => entry && typeof entry === "object" && Number(entry.state) === targetState)
+    .map((entry) => String(entry.value ?? entry.name ?? "").trim())
     .filter(Boolean);
-  if (!parts.length) return "전체";
-  return parts
-    .map((id) => CATEGORIES.find(([catId]) => String(catId) === String(id))?.[1] || id)
-    .join(", ");
+};
+
+const parseCsvIds = (raw) =>
+  [
+    ...new Set(
+      String(raw || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  ];
+
+const getCategoryLabel = (categoryValue, excludedValue = "") => {
+  const inc = parseCsvIds(categoryValue);
+  const exc = parseCsvIds(excludedValue);
+  const parts = [];
+  if (inc.length) {
+    parts.push(
+      inc.map((id) => CATEGORIES.find(([catId]) => String(catId) === String(id))?.[1] || id).join(", ")
+    );
+  }
+  if (exc.length) {
+    parts.push(
+      exc
+        .map((id) => `-${CATEGORIES.find(([catId]) => String(catId) === String(id))?.[1] || id}`)
+        .join(", ")
+    );
+  }
+  return parts.length ? parts.join(", ") : "전체";
 };
 
 const getLanguageLabel = (langValue) => {
-  const parts = String(langValue || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const parts = parseCsvIds(langValue);
   if (!parts.length) return "전체";
   return parts
     .map((code) => LANGUAGES.find(([val]) => String(val) === String(code))?.[1] || code)
@@ -314,7 +349,12 @@ class DefaultExtension extends MProvider {
   get tabParams() {
     return {
       category: this._decodeSavedValue(this.getPref(`latestCategory_${this.sourceKey}`), ""),
+      excludedCategory: this._decodeSavedValue(this.getPref(`latestExcludedCategory_${this.sourceKey}`), ""),
       popularCategory: this._decodeSavedValue(this.getPref(`popularCategory_${this.sourceKey}`), ""),
+      popularExcludedCategory: this._decodeSavedValue(
+        this.getPref(`popularExcludedCategory_${this.sourceKey}`),
+        ""
+      ),
       language: this._decodeSavedValue(this.getPref(`latestLanguage_${this.sourceKey}`), ""),
       popularLanguage: this._decodeSavedValue(this.getPref(`popularLanguage_${this.sourceKey}`), ""),
       sort: this._decodeSavedValue(this.getPref(`latestSort_${this.sourceKey}`), "id_desc") || "id_desc",
@@ -437,7 +477,7 @@ class DefaultExtension extends MProvider {
       : String(item.thumb || "");
   }
 
-  async listing(page, params, notice = "") {
+  async listing(page, params, notice = "", excludedCategories = []) {
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new Error("올바른 페이지 번호가 아닙니다.");
     }
@@ -446,6 +486,11 @@ class DefaultExtension extends MProvider {
     if (offset > MAX_OFFSET) {
       return { list: [], hasNextPage: false };
     }
+
+    const blockedCats = new Set([
+      ...BLOCKED_CATEGORIES.map(String),
+      ...parseCsvIds(excludedCategories),
+    ]);
 
     const queryString = Object.entries({ ...params, offset: offset || "" })
       .filter(([, value]) => value !== "" && value != null)
@@ -482,7 +527,7 @@ class DefaultExtension extends MProvider {
         GLOBAL_TITLE_CACHE.set(id, rawTitle);
       }
 
-      if (BLOCKED_CATEGORIES.includes(String(item?.category ?? ""))) {
+      if (blockedCats.has(String(item?.category ?? ""))) {
         continue;
       }
 
@@ -510,66 +555,92 @@ class DefaultExtension extends MProvider {
   getPopular(page) {
     const tp = this.tabParams;
     const query = tp.popularLanguage ? `language:${tp.popularLanguage}` : "";
-    return this.listing(page, {
-      search: query,
-      categories: tp.popularCategory,
-      sort: tp.popularSort || "popular",
-    });
+    return this.listing(
+      page,
+      {
+        search: query,
+        categories: tp.popularCategory,
+        sort: tp.popularSort || "popular",
+      },
+      "",
+      tp.popularExcludedCategory
+    );
   }
 
   getLatestUpdates(page) {
     const tp = this.tabParams;
     const query = tp.language ? `language:${tp.language}` : "";
-    return this.listing(page, {
-      search: query,
-      categories: tp.category,
-      sort: tp.sort || "id_desc",
-    });
+    return this.listing(
+      page,
+      {
+        search: query,
+        categories: tp.category,
+        sort: tp.sort || "id_desc",
+      },
+      "",
+      tp.excludedCategory
+    );
   }
 
   search(query, page, filters) {
     const normalizedQuery = normalizeSearchQuery(query);
-    const checkedCategories = getCheckedValues(filters, "category").filter(
+    const includedCategories = getTriStateValues(filters, "category", 1).filter(
+      (id) => !BLOCKED_CATEGORIES.includes(id)
+    );
+    const excludedCategories = getTriStateValues(filters, "category", 2).filter(
       (id) => !BLOCKED_CATEGORIES.includes(id)
     );
     const checkedLanguages = getCheckedValues(filters, "language");
     const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
     const action = getSelectedFilterValue(filters, "tabSave") || "0";
 
-    const mergedCategories = [...new Set(checkedCategories)].join(",");
+    const mergedCategories = [...new Set(includedCategories)].join(",");
+    const mergedExcludedCategories = [...new Set(excludedCategories)].join(",");
     const mergedLangs = [...new Set(checkedLanguages.map((l) => l.toLowerCase()))];
 
     let notice = "";
     if (page === 1 && filters) {
-      const catLabel = getCategoryLabel(mergedCategories);
+      const catLabel = getCategoryLabel(mergedCategories, mergedExcludedCategories);
       const langLabel = getLanguageLabel(mergedLangs.join(","));
       const summary = `${catLabel} · ${langLabel} · ${effectiveSort}`;
 
       if (action === "1") {
         this.setPref(`popularCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
+        this.setPref(
+          `popularExcludedCategory_${this.sourceKey}`,
+          this._encodeSavedValue(mergedExcludedCategories)
+        );
         this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
         this.setPref(`latestCategory_${this.sourceKey}`, this._encodeSavedValue(mergedCategories));
+        this.setPref(
+          `latestExcludedCategory_${this.sourceKey}`,
+          this._encodeSavedValue(mergedExcludedCategories)
+        );
         this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         notice = "[인기 탭 기본값 복원]";
       } else if (action === "4") {
         this.setPref(`latestCategory_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         notice = "[최신 탭 기본값 복원]";
       } else if (action === "5") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`latestCategory_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         notice = "[두 탭 모두 기본값 복원]";
@@ -597,7 +668,8 @@ class DefaultExtension extends MProvider {
         categories: mergedCategories,
         sort: effectiveSort,
       },
-      notice
+      notice,
+      mergedExcludedCategories
     );
   }
 
@@ -605,7 +677,7 @@ class DefaultExtension extends MProvider {
     return [
       selectFilter("sort", "정렬", SORTS),
       checkBoxGroupFilter("language", "언어", LANGUAGES),
-      checkBoxGroupFilter("category", "종류", CATEGORIES),
+      triStateGroupFilter("category", "종류", CATEGORIES),
       ...TAG_INPUT_FIELDS.map(([key, label]) => textFilter(key, label)),
       selectFilter("tabSave", "인기/최신 탭 저장", TAB_ACTIONS),
     ];
