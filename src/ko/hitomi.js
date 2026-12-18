@@ -190,7 +190,9 @@ class DefaultExtension extends MProvider {
   get tabParams() {
     return {
       language: this._decodeSavedValue(this.getPref(`latestLanguage_${this.sourceKey}`), ""),
+      excludedLanguage: this._decodeSavedValue(this.getPref(`latestExcludedLanguage_${this.sourceKey}`), ""),
       popularLanguage: this._decodeSavedValue(this.getPref(`popularLanguage_${this.sourceKey}`), ""),
+      popularExcludedLanguage: this._decodeSavedValue(this.getPref(`popularExcludedLanguage_${this.sourceKey}`), ""),
       sort: this._decodeSavedValue(this.getPref(`latestSort_${this.sourceKey}`), "index") || "index",
       popularSort: this._decodeSavedValue(this.getPref(`popularSort_${this.sourceKey}`), "year") || "year",
       types: this._decodeSavedValue(this.getPref(`latestTypes_${this.sourceKey}`), ""),
@@ -477,8 +479,10 @@ class DefaultExtension extends MProvider {
   plan(e, t) {
     const a = HITOMI_SORTS[this.selected(t, "sort")] ? this.selected(t, "sort") : "index",
       [n, s] = HITOMI_SORTS[a],
-      i = (t.find(e => "language" === e.type)?.state || []).filter(e => e.state).map(e => e.value),
-      o = i.includes("all") ? ["all"] : [...new Set(i)];
+      langGroup = t.find(e => "language" === e.type)?.state || [],
+      incLangs = langGroup.filter(e => 1 === e.state || true === e.state).map(e => e.value),
+      excLangs = langGroup.filter(e => 2 === e.state).map(e => e.value),
+      o = incLangs.includes("all") ? ["all"] : [...new Set(incLangs)];
     o.length || o.push(this.language);
     const l = o.length > 1 ? "all" : o[0],
       h = this.normalizeGenderTags(e).trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -492,6 +496,7 @@ class DefaultExtension extends MProvider {
       c = g.filter(e => 2 === e.state).map(e => e.value);
     1 === u.length ? h.push(`type:${u[0]}`) : u.length > 1 && h.push(...HITOMI_TYPES.map(e => e[0]).filter(e => !u.includes(e)).map(e => `-type:${e}`)),
       h.push(...c.map(e => `-type:${e}`)),
+      h.push(...[...new Set(excLangs)].filter(lang => lang && "all" !== lang).map(lang => `-language:${lang}`)),
       h.push(...this.normalizeGenderTags(this.textOf(t, "raw")).toLowerCase().split(/\s+/).filter(Boolean));
     const f = [], m = [];
     for (const e of new Set(h)) e.startsWith("-") ? e.length > 1 && m.push(e.slice(1)) : f.push(e);
@@ -530,16 +535,22 @@ class DefaultExtension extends MProvider {
     const sortKey = HITOMI_SORTS[tp.popularSort] ? tp.popularSort : "year";
     const [area, tag] = HITOMI_SORTS[sortKey];
     const positive = [];
+    const negative = [];
     if (lang && lang !== "all") positive.push(`language:${lang}`);
     if (tp.popularTypes) {
       for (const ty of tp.popularTypes.split(",").map(s => s.trim()).filter(Boolean)) {
         positive.push(`type:${ty}`);
       }
     }
-    if (positive.length > 1 || (area && area !== "popular")) {
+    if (tp.popularExcludedLanguage) {
+      for (const exLang of tp.popularExcludedLanguage.split(",").map(s => s.trim()).filter(Boolean)) {
+        if (exLang !== "all") negative.push(`language:${exLang}`);
+      }
+    }
+    if (positive.length > 1 || negative.length || (area && area !== "popular")) {
       const ids = await this.searchIds({
         positive,
-        negative: [],
+        negative,
         area: area || "popular",
         tag: tag || "year",
         language: lang,
@@ -557,15 +568,21 @@ class DefaultExtension extends MProvider {
     const sortKey = HITOMI_SORTS[tp.sort] ? tp.sort : "index";
     const [area, tag] = HITOMI_SORTS[sortKey];
     const positive = [];
+    const negative = [];
     if (tp.types) {
       for (const ty of tp.types.split(",").map(s => s.trim()).filter(Boolean)) {
         positive.push(`type:${ty}`);
       }
     }
-    if (positive.length || area) {
+    if (tp.excludedLanguage) {
+      for (const exLang of tp.excludedLanguage.split(",").map(s => s.trim()).filter(Boolean)) {
+        if (exLang !== "all") negative.push(`language:${exLang}`);
+      }
+    }
+    if (positive.length || negative.length || area) {
       const ids = await this.searchIds({
         positive,
-        negative: [],
+        negative,
         area,
         tag,
         language: lang,
@@ -580,9 +597,9 @@ class DefaultExtension extends MProvider {
   async search(e, t, a) {
     const filters = a || [];
     const action = this.selected(filters, "tabSave") || "0";
-    const checkedLangs = (filters.find(f => "language" === f.type)?.state || [])
-      .filter(f => f.state)
-      .map(f => f.value);
+    const langGroup = filters.find(f => "language" === f.type)?.state || [];
+    const checkedLangs = langGroup.filter(f => 1 === f.state || true === f.state).map(f => f.value);
+    const excludedLangs = [...new Set(langGroup.filter(f => 2 === f.state).map(f => f.value))];
     const sortKey = HITOMI_SORTS[this.selected(filters, "sort")] ? this.selected(filters, "sort") : "index";
     const typeGroup = filters.find(f => "type" === f.type)?.state || [];
     const includedTypes = typeGroup.filter(f => 1 === f.state).map(f => f.value);
@@ -590,34 +607,41 @@ class DefaultExtension extends MProvider {
     let notice = "";
     if (t === 1 && filters.length) {
       const langVal = checkedLangs.includes("all") ? "all" : (checkedLangs[0] || "");
+      const excLangVal = excludedLangs.join(",");
       const typesVal = [...new Set(includedTypes)].join(",");
-      const summary = `${langVal || "기본"} · ${sortKey}${typesVal ? ` · ${typesVal}` : ""}`;
+      const summary = `${langVal || "기본"}${excLangVal ? ` (-${excLangVal})` : ""} · ${sortKey}${typesVal ? ` · ${typesVal}` : ""}`;
 
       if (action === "1") {
         this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
+        this.setPref(`popularExcludedLanguage_${this.sourceKey}`, this._encodeSavedValue(excLangVal));
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
         this.setPref(`popularTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
         this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(langVal));
+        this.setPref(`latestExcludedLanguage_${this.sourceKey}`, this._encodeSavedValue(excLangVal));
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(sortKey));
         this.setPref(`latestTypes_${this.sourceKey}`, this._encodeSavedValue(typesVal));
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`popularTypes_${this.sourceKey}`, "");
         notice = "[인기 탭 기본값 복원]";
       } else if (action === "4") {
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         this.setPref(`latestTypes_${this.sourceKey}`, "");
         notice = "[최신 탭 기본값 복원]";
       } else if (action === "5") {
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`popularTypes_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         this.setPref(`latestTypes_${this.sourceKey}`, "");
         notice = "[두 탭 모두 기본값 복원]";
@@ -789,7 +813,7 @@ class DefaultExtension extends MProvider {
         type_name: "GroupFilter",
         type: "language",
         name: `언어 (기본 ${this.language})`,
-        state: HITOMI_LANGS.map(([e, t]) => ({ type_name: "CheckBox", name: t, value: e, state: !1 }))
+        state: HITOMI_LANGS.map(([e, t]) => ({ type_name: "TriState", name: t, value: e, state: 0 }))
       },
       {
         type_name: "GroupFilter",
@@ -799,7 +823,7 @@ class DefaultExtension extends MProvider {
       },
       t("쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다."),
       ...HITOMI_TEXT.map(([t, a]) => e(t, a)),
-      t("예: female:big_breasts -type:anime language:korean"),
+      t("사용자 정의: hitomi 검색식을 그대로 씁니다 (예: female:big_breasts -type:anime language:thai)."),
       e("raw", "직접 입력"),
       {
         type_name: "SelectFilter",
