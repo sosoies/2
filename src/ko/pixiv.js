@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.2",
+    version: "1.3.3",
   }
 ];
 
@@ -815,38 +815,56 @@ class DefaultExtension extends MProvider {
         h["Referer"] = PX_BASE + "/new_illust_r18.php";
 
         const st = this._state();
-        const lastId = page === 1 ? "0" : (st.newIllustLastId || "0");
-        const body = await this._json(
-            this._url("/ajax/illust/new", {
-                lastId: lastId,
-                limit: 20,
-                type: "illust",
-                r18: "true",
-            }),
-            h,
-            "최신 작품 - R-18"
-        );
+        const reqType = (f.includeTypes && f.includeTypes.length === 1) ? f.includeTypes[0] : (f.type || "");
+        // 신작 페이지는 일러스트(움짤 포함)와 만화로 나뉨. 움짤은 일러스트 쪽에서 받아 아래에서 거름
+        const apiType = reqType === "manga" ? "manga" : "illust";
+        let lastId = page === 1 ? "0" : (st.newIllustLastId || "0");
 
-        const works = (body && (body.illusts || body.works)) || [];
-        if (works.length) {
-            const last = works[works.length - 1];
-            st.newIllustLastId = String(last.id || "0");
+        let list = [];
+        let hasNext = true;
+        // 작품 종류 필터 때문에 한 쪽이 통째로 비면 다음 쪽을 이어서 확인 (최대 5쪽)
+        for (let tries = 0; !list.length && hasNext && tries < 5; tries++) {
+            const body = await this._json(
+                this._url("/ajax/illust/new", {
+                    lastId: lastId,
+                    limit: 20,
+                    type: apiType,
+                    r18: "true",
+                }),
+                h,
+                "최신 작품 - R-18"
+            );
+
+            const works = (body && (body.illusts || body.works)) || [];
+            if (!works.length) {
+                hasNext = false;
+                break;
+            }
+            const nextId = String(works[works.length - 1].id || "0");
+            if (nextId === lastId) {
+                hasNext = false;
+                break;
+            }
+            lastId = nextId;
+            st.newIllustLastId = lastId;
+
+            const mapped = works
+                .filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container)
+                .map((w) => ({
+                    id: w.id,
+                    title: this._str(w.title, "(제목 없음)"),
+                    url: this._str(w.url) || this._str(w.urls),
+                    tags: w.tags,
+                    illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
+                    series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
+                    author_details: { user_id: w.userId, user_name: this._str(w.userName) },
+                }))
+                .filter((w) => this._matchIllustType(w, f));
+
+            list = this._toMangas(mapped, seen);
         }
 
-        const mapped = works
-            .filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container)
-            .map((w) => ({
-                id: w.id,
-                title: this._str(w.title, "(제목 없음)"),
-                url: this._str(w.url) || this._str(w.urls),
-                tags: w.tags,
-                illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
-                series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
-                author_details: { user_id: w.userId, user_name: this._str(w.userName) },
-            }))
-            .filter((w) => this._matchIllustType(w, f));
-
-        return { list: this._toMangas(mapped, seen), hasNextPage: works.length > 0 };
+        return { list: list, hasNextPage: hasNext };
     }
 
     async _handleSpecialMode(f, page, seen) {
