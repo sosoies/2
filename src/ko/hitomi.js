@@ -595,7 +595,6 @@ class DefaultExtension extends MProvider {
     const e = (e, t) => ({ type_name: "TextFilter", type: e, name: t, state: "" }),
       t = e => ({ type_name: "HeaderFilter", name: e });
     return [
-      t("검색어는 띄어쓰기로 나누어 모두 포함하는 작품을 찾습니다."),
       {
         type_name: "SelectFilter",
         type: "sort",
@@ -609,14 +608,14 @@ class DefaultExtension extends MProvider {
         name: `언어 (기본 ${this.language})`,
         state: HITOMI_LANGS.map(([e, t]) => ({ type_name: "CheckBox", name: t, value: e, state: !1 }))
       },
-      e("language_custom", "언어 직접 입력 (nozomi 이름, 예: thai)"),
+      e("language_custom", "언어 입력"),
       {
         type_name: "GroupFilter",
         type: "type",
         name: "종류",
         state: HITOMI_TYPES.map(([e, t]) => ({ type_name: "TriState", name: t, value: e, state: 0 }))
       },
-      t("아래는 쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다. 띄어쓰기는 그대로 써도 됩니다."),
+      t("쉼표로 구분하고, 앞에 - 를 붙이면 제외합니다."),
       ...HITOMI_TEXT.map(([t, a]) => e(t, a)),
       t("사용자 정의: hitomi 검색식을 그대로 씁니다 (예: female:big_breasts -type:anime language:thai)."),
       e("raw", "직접 입력")
