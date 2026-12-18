@@ -18,10 +18,9 @@ const STORE_TAG_REM_N = "hitomi_tag_rem_n";
 
 // 코드에 고정해 둘 기본 제외 태그 목록
 const HITOMI_DEFAULT_EXCLUDES = [
-  "male:yaoi","male:males only", "male:furry", "female:furry", "female:insect_girl", "female:insect",
-  "male:amputee", "female:amputee", "male:guro", "female:guro", "male:snuff", "female:snuff", "male:scat",
-  "female:scat", "male:necrophilia", "female:necrophilia", "female:robot", "female:goblin", "male:goblin",
-  "female:shemale","female:bbw","male:pegging"
+  "male:amputee", "male:furry","male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:scat", "male:snuff", "male:yaoi",
+  "female:amputee", "female:bbw", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot", 
+  "female:scat", "female:shemale","female:snuff"
 ];
 
 // 영문 소문자 태그 -> 한국어 태그명 매핑
