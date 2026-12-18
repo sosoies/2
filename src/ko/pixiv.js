@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.9",
+    version: "1.4.1",
   }
 ];
 
@@ -818,6 +818,19 @@ class DefaultExtension extends MProvider {
     }
 
     async _searchCore(q, f, page, st) {
+        // 기본 모드(최신 작품 - 전체)에서 검색어·작가·태그를 입력하면 일반 검색으로 처리
+        if (f.special === "new_illust_all" && (q || f.users || f.tags)) {
+            f = Object.assign({}, f, { special: "" });
+        }
+
+        // 'R-18' 태그(작품 화면의 태그 누르기 포함)나 검색어는 연령 등급을 R-18로 맞춰 검색
+        if (!f.special && !f.users && f.mode !== "r18" && (this._isR18Word(q) || this._isR18Word(f.tags))) {
+            if (!this._cookie()) {
+                throw new Error("R-18 작품을 보려면 로그인 쿠키(PHPSESSID)가 필요합니다. 확장 설정에서 입력해 주세요.");
+            }
+            f = Object.assign({}, f, { mode: "r18" });
+        }
+
         if (f.special) {
             return await this._handleSpecialMode(f, page, st.seen);
         }
@@ -1020,6 +1033,11 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNext };
     }
 
+    _isR18Word(v) {
+        const n = this._norm(v).replace(/[\s_\-]+/g, "");
+        return n === "r18";
+    }
+
     _matchTags(d, words, sMode) {
         const tags = (d.tags || []).map((t) => this._norm(t));
         const wanted = words.map((w) => this._norm(w));
@@ -1027,62 +1045,92 @@ class DefaultExtension extends MProvider {
         return wanted.some((w) => tags.some((t) => t.indexOf(w) >= 0));
     }
 
-    // 최신 작품 - R-18 (https://www.pixiv.net/new_illust_r18.php)
-    async _fetchNewIllustR18(f, page, seen) {
-        if (!this._cookie()) {
+    // 최신 작품 (https://www.pixiv.net/new_illust.php, R-18은 new_illust_r18.php)
+    // mixAll: 작품 종류를 따로 고르지 않으면 일러스트와 만화를 번갈아 섞어서 보여 줌
+    async _fetchNewIllust(f, page, seen, r18, mixAll) {
+        const hasCookie = Boolean(this._cookie());
+        const wantR18 = r18 || f.mode === "r18";
+        if (wantR18 && !hasCookie) {
             throw new Error("R-18 최신 작품을 보려면 로그인 쿠키(PHPSESSID)가 필요합니다. 확장 설정에서 입력해 주세요.");
         }
+        // 연령 등급: R-18 선택 -> R-18만 / 전체 -> 쿠키가 있으면 일반+R-18을 함께 / 쿠키가 없으면 일반만
+        const r18s = wantR18 ? [true] : (f.mode === "all" && hasCookie ? [false, true] : [false]);
+        const label = wantR18 ? "최신 작품 - R-18" : "최신 작품";
         const h = this._headers(true);
-        h["Referer"] = PX_BASE + "/new_illust_r18.php";
+        h["Referer"] = PX_BASE + (wantR18 ? "/new_illust_r18.php" : "/new_illust.php");
+
+        const inc = (f.includeTypes && f.includeTypes.length) ? f.includeTypes : (f.type ? [f.type] : []);
+        const exc = f.excludeTypes || [];
+        const allowed = (inc.length ? inc : ["illust", "manga", "ugoira"]).filter((t) => exc.indexOf(t) < 0);
+
+        // 신작 페이지는 일러스트(움짤 포함)와 만화로 나뉨. 움짤은 일러스트 쪽에서 받아 아래에서 거름
+        let apiTypes = [];
+        if (mixAll) {
+            if (allowed.indexOf("illust") >= 0 || allowed.indexOf("ugoira") >= 0) apiTypes.push("illust");
+            if (allowed.indexOf("manga") >= 0) apiTypes.push("manga");
+        } else {
+            const reqType = inc.length === 1 ? inc[0] : (f.type || "");
+            apiTypes = [reqType === "manga" ? "manga" : "illust"];
+        }
+        if (!apiTypes.length) return { list: [], hasNextPage: false };
+
+        const streams = [];
+        for (const t of apiTypes) for (const r of r18s) streams.push({ t: t, r: r, key: t + ":" + r });
 
         const st = this._state();
-        const reqType = (f.includeTypes && f.includeTypes.length === 1) ? f.includeTypes[0] : (f.type || "");
-        // 신작 페이지는 일러스트(움짤 포함)와 만화로 나뉨. 움짤은 일러스트 쪽에서 받아 아래에서 거름
-        const apiType = reqType === "manga" ? "manga" : "illust";
-        let lastId = page === 1 ? "0" : (st.newIllustLastId || "0");
+        if (page === 1 || !st.newLast) st.newLast = {};
 
         let list = [];
         let hasNext = true;
         // 작품 종류 필터 때문에 한 쪽이 통째로 비면 다음 쪽을 이어서 확인 (최대 5쪽)
         for (let tries = 0; !list.length && hasNext && tries < 5; tries++) {
-            const body = await this._json(
-                this._url("/ajax/illust/new", {
-                    lastId: lastId,
-                    limit: 20,
-                    type: apiType,
-                    r18: "true",
-                }),
-                h,
-                "최신 작품 - R-18"
-            );
+            const batches = [];
+            for (const sm of streams) {
+                const lastId = st.newLast[sm.key];
+                if (lastId === null) {
+                    batches.push([]);
+                    continue;
+                }
+                const body = await this._json(
+                    this._url("/ajax/illust/new", {
+                        lastId: lastId || "0",
+                        limit: 20,
+                        type: sm.t,
+                        r18: sm.r ? "true" : "false",
+                    }),
+                    h,
+                    label
+                );
+                const works = (body && (body.illusts || body.works)) || [];
+                if (!works.length) {
+                    st.newLast[sm.key] = null;
+                    batches.push([]);
+                    continue;
+                }
+                const nextId = String(works[works.length - 1].id || "0");
+                st.newLast[sm.key] = nextId === (lastId || "0") ? null : nextId;
 
-            const works = (body && (body.illusts || body.works)) || [];
-            if (!works.length) {
-                hasNext = false;
-                break;
+                batches.push(works
+                    .filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container)
+                    .map((w) => ({
+                        id: w.id,
+                        title: this._str(w.title, "(제목 없음)"),
+                        url: this._str(w.url) || this._str(w.urls),
+                        tags: w.tags,
+                        illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
+                        series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
+                        author_details: { user_id: w.userId, user_name: this._str(w.userName) },
+                    })));
             }
-            const nextId = String(works[works.length - 1].id || "0");
-            if (nextId === lastId) {
-                hasNext = false;
-                break;
+            hasNext = streams.some((sm) => st.newLast[sm.key] !== null);
+
+            // 종류별 결과를 번갈아 섞음 (중복은 _toMangas에서 제거)
+            const merged = [];
+            const longest = Math.max.apply(null, batches.map((x) => x.length));
+            for (let i = 0; i < longest; i++) {
+                for (const x of batches) if (x[i]) merged.push(x[i]);
             }
-            lastId = nextId;
-            st.newIllustLastId = lastId;
-
-            const mapped = works
-                .filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container)
-                .map((w) => ({
-                    id: w.id,
-                    title: this._str(w.title, "(제목 없음)"),
-                    url: this._str(w.url) || this._str(w.urls),
-                    tags: w.tags,
-                    illustType: w.illustType !== undefined ? w.illustType : w.illust_type,
-                    series: w.seriesId ? { id: w.seriesId, title: this._str(w.seriesTitle, "(제목 없음)"), userId: w.userId } : null,
-                    author_details: { user_id: w.userId, user_name: this._str(w.userName) },
-                }))
-                .filter((w) => this._matchIllustType(w, f));
-
-            list = this._toMangas(mapped, seen);
+            list = this._toMangas(merged.filter((w) => this._matchIllustType(w, f)), seen);
         }
 
         return { list: list, hasNextPage: hasNext };
@@ -1094,7 +1142,12 @@ class DefaultExtension extends MProvider {
 
         // 최신 작품 - R-18 (https://www.pixiv.net/new_illust_r18.php)
         if (sp === "new_illust_r18") {
-            return await this._fetchNewIllustR18(f, page, seen);
+            return await this._fetchNewIllust(f, page, seen, true, false);
+        }
+
+        // 최신 작품 - 전체 (https://www.pixiv.net/new_illust.php)
+        if (sp === "new_illust_all") {
+            return await this._fetchNewIllust(f, page, seen, false, true);
         }
 
         // 0) 디스커버리(추천 작품)
@@ -1526,7 +1579,7 @@ class DefaultExtension extends MProvider {
         return [
             {
                 type_name: "SelectFilter", type: "special", name: "탐색 모드", state: 0,
-                values: [this._opt("일반 검색", "")].concat(this._modeOptions()),
+                values: [this._opt("최신 작품 - 전체", "new_illust_all"), this._opt("일반 검색", "")].concat(this._modeOptions()),
             },
             {
                 type_name: "GroupFilter", type: "type", name: "작품 종류",
