@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "Pixiv",
     baseUrl: "https://www.pixiv.net",
-    version: "1.3.3",
+    version: "1.3.5",
   }
 ];
 
@@ -563,6 +563,7 @@ class DefaultExtension extends MProvider {
             st.next = 1;
             st.userIds = null;
             st.userPage = 1;
+            st.webOff = false;
         }
         return await this._searchCore(cfg.q || "", cfg.f, page, st);
     }
@@ -584,6 +585,7 @@ class DefaultExtension extends MProvider {
             st.userIds = null;
             st.userPage = 1;
             st.newIllustLastId = "0";
+            st.webOff = false;
         }
 
         let notice = "";
@@ -647,10 +649,14 @@ class DefaultExtension extends MProvider {
 
         const inc = f.includeTypes || [];
         const exc = f.excludeTypes || [];
-        const onlyUgoira = inc.length === 1 && inc[0] === "ugoira" && exc.indexOf("ugoira") < 0;
 
-        // 움짤만 선택한 경우 touch 검색이 type=ugoira를 제대로 처리하지 못해서 웹 검색 API 사용
-        if (onlyUgoira) return await this._searchUgoiraWeb(q, f, page, st);
+        // 움짤이 포함된 조합은 touch 검색이 움짤을 놓치므로 웹 검색 API를 사용
+        // (만화까지 포함되면 시리즈 묶기를 위해 touch 검색을 쓰고 움짤만 웹 검색으로 보충)
+        const plan = this._webPlan(f);
+        if (plan && !plan.extra && !st.webOff) {
+            const r = await this._searchWeb(q, f, page, st, plan);
+            if (r) return r;
+        }
 
         const tagWords = f.tags.split(" ").filter((x) => x);
         const word = q || f.tags || "漫画";
@@ -692,6 +698,16 @@ class DefaultExtension extends MProvider {
             }
             if (!results.length) throw lastErr;
 
+            // 만화와 움짤을 함께 보는 조합: 움짤 전용 웹 검색 결과를 보충
+            if (plan && plan.extra) {
+                for (const sMode of modes) {
+                    try {
+                        results.push(await this._webSearchCards(word, sMode, p, f, "ugoira"));
+                    } catch (e) {
+                    }
+                }
+            }
+
             // 두 검색 결과를 번갈아 섞음 (중복은 _toMangas에서 제거)
             const raw = [];
             const longest = Math.max.apply(null, results.map((r) => r.length));
@@ -712,15 +728,31 @@ class DefaultExtension extends MProvider {
         return { list: list, hasNextPage: hasNext };
     }
 
-    // 움짤 전용 웹 검색: 사이트의 '작품 종류: うごイラ' 필터와 같은 /ajax/search/illustrations?type=ugoira 사용
-    async _searchUgoiraWeb(q, f, page, st) {
-        const tagWords = f.tags.split(" ").filter((x) => x);
-        const word = q || f.tags || "うごイラ";
-        let modes;
-        if (f.sMode !== "auto") modes = [f.sMode];
-        else modes = q ? ["s_tag", "s_tc"] : ["s_tag"];
-        const filterTags = Boolean(q && tagWords.length);
+    // 작품 종류 조합 중 움짤이 들어가는 경우의 웹 검색 계획 (움짤이 없으면 null)
+    _webPlan(f) {
+        const inc = (f.includeTypes && f.includeTypes.length) ? f.includeTypes : (f.type ? [f.type] : []);
+        const exc = f.excludeTypes || [];
+        const all = ["illust", "manga", "ugoira"];
+        const allowed = (inc.length ? inc : all).filter((t) => exc.indexOf(t) < 0);
+        if (allowed.indexOf("ugoira") < 0) return null;
+        if (allowed.indexOf("manga") >= 0) return { apiType: "", only: false, extra: true };
+        const hasIllust = allowed.indexOf("illust") >= 0;
+        return { apiType: hasIllust ? "illust_and_ugoira" : "ugoira", only: !hasIllust, extra: false };
+    }
 
+    // 웹 검색 API 한 쪽 분량을 카드 형태로 변환 (사이트의 일러스트 검색과 같은 /ajax/search/illustrations 우선)
+    async _webSearchCards(word, sMode, p, f, apiType) {
+        const params = {
+            word: word,
+            order: f.order,
+            mode: f.mode,
+            p: p,
+            s_mode: sMode,
+            type: apiType,
+            ai_type: f.aiType,
+            ecd: f.before,
+            scd: f.after,
+        };
         const extract = (body) => {
             if (!body) return [];
             for (const key of ["illust", "illustManga", "artworks"]) {
@@ -729,6 +761,43 @@ class DefaultExtension extends MProvider {
             }
             return [];
         };
+        let lastErr = null;
+        // 일러스트 전용 경로를 먼저 쓰고, 비어 있거나 실패하면 artworks 경로로 재시도
+        for (const ep of ["illustrations", "artworks"]) {
+            try {
+                const body = await this._json(
+                    this._url("/ajax/search/" + ep + "/" + encodeURIComponent(word), params),
+                    this._headers(true),
+                    "웹 검색"
+                );
+                const data = extract(body).filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container);
+                if (data.length) {
+                    return data.map((w) => ({
+                        id: w.id,
+                        title: this._str(w.title, "(제목 없음)"),
+                        url: this._str(w.url) || this._str(w.urls),
+                        tags: w.tags,
+                        illustType: w.illustType !== undefined ? w.illustType : (apiType === "ugoira" ? 2 : undefined),
+                        series: null,
+                        author_details: { user_id: w.userId, user_name: this._str(w.userName) },
+                    }));
+                }
+            } catch (e) {
+                lastErr = e;
+            }
+        }
+        if (lastErr) throw lastErr;
+        return [];
+    }
+
+    // 움짤이 포함된 조합 검색. null을 돌려주면 호출한 쪽이 기존 touch 검색으로 되돌아감
+    async _searchWeb(q, f, page, st, plan) {
+        const tagWords = f.tags.split(" ").filter((x) => x);
+        const word = q || f.tags || (plan.only ? "うごイラ" : "漫画");
+        let modes;
+        if (f.sMode !== "auto") modes = [f.sMode];
+        else modes = q ? ["s_tag", "s_tc"] : ["s_tag"];
+        const filterTags = Boolean(q && tagWords.length);
 
         let list = [];
         let hasNext = true;
@@ -738,36 +807,20 @@ class DefaultExtension extends MProvider {
             const results = [];
             let lastErr = null;
             for (const sMode of modes) {
-                const params = {
-                    word: word,
-                    order: f.order,
-                    mode: f.mode,
-                    p: p,
-                    s_mode: sMode,
-                    type: "ugoira",
-                    ai_type: f.aiType,
-                    ecd: f.before,
-                    scd: f.after,
-                };
-                let data = [];
-                // 일러스트 전용 경로를 먼저 쓰고, 비어 있거나 실패하면 artworks 경로로 재시도
-                for (const ep of ["illustrations", "artworks"]) {
-                    try {
-                        const body = await this._json(
-                            this._url("/ajax/search/" + ep + "/" + encodeURIComponent(word), params),
-                            this._headers(true),
-                            "움짤 검색"
-                        );
-                        data = extract(body).filter((w) => w && w.id && !w.isAdContainer && !w.is_ad_container);
-                        if (data.length) break;
-                    } catch (e) {
-                        lastErr = e;
-                    }
+                try {
+                    results.push(await this._webSearchCards(word, sMode, p, f, plan.apiType));
+                } catch (e) {
+                    lastErr = e;
                 }
-                results.push(data);
             }
-            if (results.every((r) => !r.length)) {
-                if (lastErr) throw lastErr;
+            const failed = !results.length;
+            if (failed || results.every((r) => !r.length)) {
+                // 일러스트+움짤 조합은 첫 쪽부터 안 되면 기존 touch 검색으로 되돌림 (움짤만 선택한 경우는 되돌릴 곳이 없음)
+                if (!plan.only && tries === 0 && p === 1) {
+                    st.webOff = true;
+                    return null;
+                }
+                if (failed && lastErr) throw lastErr;
                 hasNext = false;
                 break;
             }
@@ -780,20 +833,11 @@ class DefaultExtension extends MProvider {
             }
             st.next = p + 1;
 
-            const cards = raw
-                .map((w) => ({
-                    id: w.id,
-                    title: this._str(w.title, "(제목 없음)"),
-                    url: this._str(w.url) || this._str(w.urls),
-                    tags: w.tags,
-                    illustType: w.illustType !== undefined ? w.illustType : 2,
-                    series: null,
-                    author_details: { user_id: w.userId, user_name: this._str(w.userName) },
-                }))
+            const kept = raw
                 .filter((c) => this._matchIllustType(c, f))
                 .filter((c) => !filterTags || this._matchTags(c, tagWords, f.sMode));
 
-            list = this._toMangas(cards, st.seen, q);
+            list = this._toMangas(kept, st.seen, q);
             tries++;
         }
         return { list: list, hasNextPage: hasNext };
@@ -868,12 +912,8 @@ class DefaultExtension extends MProvider {
     }
 
     async _handleSpecialMode(f, page, seen) {
-        const sp = f.special;
-
-        // 인기 작품 - R-18 (https://www.pixiv.net/popular.php?mode=r18)
-        if (sp === "popular_r18") {
-            return await this._fetchRanking("daily_r18", f, page, seen);
-        }
+        // 예전에 인기/최신 탭에 저장해 둔 "인기 작품 - R-18"은 R-18 일간 랭킹으로 계속 동작
+        const sp = f.special === "popular_r18" ? "rank_daily_r18" : f.special;
 
         // 최신 작품 - R-18 (https://www.pixiv.net/new_illust_r18.php)
         if (sp === "new_illust_r18") {
@@ -1292,7 +1332,6 @@ class DefaultExtension extends MProvider {
 
     _modeOptions() {
         return [
-            this._opt("인기 작품 - R-18", "popular_r18"),
             this._opt("최신 작품 - R-18", "new_illust_r18"),
             this._opt("디스커버리 - 전체", "discovery_all"),
             this._opt("디스커버리 - R-18", "discovery_r18"),
@@ -1375,10 +1414,10 @@ class DefaultExtension extends MProvider {
                 key: "pref_cookie",
                 editTextPreference: {
                     title: "로그인 쿠키",
-                    summary: "R-18 열람, 작가 검색, 팔로우/북마크 조회에 필요합니다.",
+                    summary: "R-18 열람, 작가 검색, 팔로우/북마크 조회에 필요합니다. 디스커버리 같은 맞춤 추천은 쿠키 전체를 넣는 편이 사이트와 더 비슷합니다.",
                     value: "",
-                    dialogTitle: "PHPSESSID",
-                    dialogMessage: "F12 > Application > Cookies > PHPSESSID 값을 넣으세요.",
+                    dialogTitle: "PHPSESSID 또는 쿠키 전체",
+                    dialogMessage: "기본: F12 > Application > Cookies > PHPSESSID 값만 넣어도 됩니다.\n맞춤 추천이 사이트와 다르면: F12 > Network 탭에서 pixiv 요청을 하나 눌러 Request Headers의 Cookie 값 전체를 넣으세요.",
                 },
             },
         ];
