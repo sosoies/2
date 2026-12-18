@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "K-Hentai",
     baseUrl: "https://k-hentai.org",
-    version: "1.5.4",
+    version: "1.0.0",
   },
 ];
 
@@ -103,18 +103,6 @@ const textFilter = (type, name, state = "") => ({
   state,
 });
 
-const checkBoxGroupFilter = (type, name, entries) => ({
-  type_name: "GroupFilter",
-  type,
-  name,
-  state: entries.map(([value, label]) => ({
-    type_name: "CheckBox",
-    name: label,
-    value,
-    state: false,
-  })),
-});
-
 const triStateGroupFilter = (type, name, entries) => ({
   type_name: "GroupFilter",
   type,
@@ -183,22 +171,6 @@ const getTextFilterValue = (filters, type) => {
   return typeof rawState === "string" || typeof rawState === "number" ? String(rawState).trim() : "";
 };
 
-const getCheckedValues = (filters, type) => {
-  const found = findFilterItem(filters, type);
-  const rawState = found?.state;
-  if (!Array.isArray(rawState)) return [];
-  return rawState
-    .filter((entry) => {
-      if (!entry || typeof entry !== "object") return false;
-      if (typeof entry.state === "boolean") return entry.state;
-      if (typeof entry.state === "number") return entry.state > 0;
-      if (typeof entry.state === "string") return ["true", "1", "checked", "on"].includes(entry.state.toLowerCase());
-      return Boolean(entry.checked);
-    })
-    .map((entry) => String(entry.value ?? entry.name ?? "").trim())
-    .filter(Boolean);
-};
-
 const getTriStateValues = (filters, type, targetState) => {
   const found = findFilterItem(filters, type);
   const rawState = found?.state;
@@ -238,12 +210,23 @@ const getCategoryLabel = (categoryValue, excludedValue = "") => {
   return parts.length ? parts.join(", ") : "전체";
 };
 
-const getLanguageLabel = (langValue) => {
-  const parts = parseCsvIds(langValue);
-  if (!parts.length) return "전체";
-  return parts
-    .map((code) => LANGUAGES.find(([val]) => String(val) === String(code))?.[1] || code)
-    .join(", ");
+const getLanguageLabel = (langValue, excludedLangValue = "") => {
+  const inc = parseCsvIds(langValue);
+  const exc = parseCsvIds(excludedLangValue);
+  const parts = [];
+  if (inc.length) {
+    parts.push(
+      inc.map((code) => LANGUAGES.find(([val]) => String(val) === String(code))?.[1] || code).join(", ")
+    );
+  }
+  if (exc.length) {
+    parts.push(
+      exc
+        .map((code) => `-${LANGUAGES.find(([val]) => String(val) === String(code))?.[1] || code}`)
+        .join(", ")
+    );
+  }
+  return parts.length ? parts.join(", ") : "전체";
 };
 
 const normalizeSearchQuery = (raw) => {
@@ -356,7 +339,12 @@ class DefaultExtension extends MProvider {
         ""
       ),
       language: this._decodeSavedValue(this.getPref(`latestLanguage_${this.sourceKey}`), ""),
+      excludedLanguage: this._decodeSavedValue(this.getPref(`latestExcludedLanguage_${this.sourceKey}`), ""),
       popularLanguage: this._decodeSavedValue(this.getPref(`popularLanguage_${this.sourceKey}`), ""),
+      popularExcludedLanguage: this._decodeSavedValue(
+        this.getPref(`popularExcludedLanguage_${this.sourceKey}`),
+        ""
+      ),
       sort: this._decodeSavedValue(this.getPref(`latestSort_${this.sourceKey}`), "id_desc") || "id_desc",
       popularSort: this._decodeSavedValue(this.getPref(`popularSort_${this.sourceKey}`), "popular") || "popular",
     };
@@ -477,7 +465,18 @@ class DefaultExtension extends MProvider {
       : String(item.thumb || "");
   }
 
-  async listing(page, params, notice = "", excludedCategories = []) {
+  _itemMatchesExcludedLanguage(item, blockedLangs) {
+    if (!blockedLangs.size) return false;
+    const langStr = String(item?.language ?? item?.lang ?? "").toLowerCase();
+    if (langStr && blockedLangs.has(langStr)) return true;
+    const tags = Array.isArray(item?.tags) ? item.tags : [];
+    return tags.some((t) => {
+      const pair = Array.isArray(t?.tag) ? t.tag : [];
+      return pair[0] === "language" && blockedLangs.has(String(pair[1] || "").toLowerCase());
+    });
+  }
+
+  async listing(page, params, notice = "", excludedCategories = [], excludedLanguages = []) {
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new Error("올바른 페이지 번호가 아닙니다.");
     }
@@ -491,6 +490,7 @@ class DefaultExtension extends MProvider {
       ...BLOCKED_CATEGORIES.map(String),
       ...parseCsvIds(excludedCategories),
     ]);
+    const blockedLangs = new Set(parseCsvIds(excludedLanguages).map((l) => l.toLowerCase()));
 
     const queryString = Object.entries({ ...params, offset: offset || "" })
       .filter(([, value]) => value !== "" && value != null)
@@ -531,6 +531,10 @@ class DefaultExtension extends MProvider {
         continue;
       }
 
+      if (this._itemMatchesExcludedLanguage(item, blockedLangs)) {
+        continue;
+      }
+
       if (hasBlockedTag(item?.tags)) {
         continue;
       }
@@ -554,31 +558,43 @@ class DefaultExtension extends MProvider {
 
   getPopular(page) {
     const tp = this.tabParams;
-    const query = tp.popularLanguage ? `language:${tp.popularLanguage}` : "";
+    const langTokens = [];
+    const incLangs = parseCsvIds(tp.popularLanguage);
+    const excLangs = parseCsvIds(tp.popularExcludedLanguage);
+    if (incLangs.length) langTokens.push(`language:${incLangs[0]}`);
+    for (const l of excLangs) langTokens.push(`-language:${l}`);
+
     return this.listing(
       page,
       {
-        search: query,
+        search: langTokens.join(" "),
         categories: tp.popularCategory,
         sort: tp.popularSort || "popular",
       },
       "",
-      tp.popularExcludedCategory
+      tp.popularExcludedCategory,
+      tp.popularExcludedLanguage
     );
   }
 
   getLatestUpdates(page) {
     const tp = this.tabParams;
-    const query = tp.language ? `language:${tp.language}` : "";
+    const langTokens = [];
+    const incLangs = parseCsvIds(tp.language);
+    const excLangs = parseCsvIds(tp.excludedLanguage);
+    if (incLangs.length) langTokens.push(`language:${incLangs[0]}`);
+    for (const l of excLangs) langTokens.push(`-language:${l}`);
+
     return this.listing(
       page,
       {
-        search: query,
+        search: langTokens.join(" "),
         categories: tp.category,
         sort: tp.sort || "id_desc",
       },
       "",
-      tp.excludedCategory
+      tp.excludedCategory,
+      tp.excludedLanguage
     );
   }
 
@@ -590,18 +606,20 @@ class DefaultExtension extends MProvider {
     const excludedCategories = getTriStateValues(filters, "category", 2).filter(
       (id) => !BLOCKED_CATEGORIES.includes(id)
     );
-    const checkedLanguages = getCheckedValues(filters, "language");
+    const includedLanguages = getTriStateValues(filters, "language", 1).map((l) => l.toLowerCase());
+    const excludedLanguages = getTriStateValues(filters, "language", 2).map((l) => l.toLowerCase());
     const effectiveSort = getSelectedFilterValue(filters, "sort") || "id_desc";
     const action = getSelectedFilterValue(filters, "tabSave") || "0";
 
     const mergedCategories = [...new Set(includedCategories)].join(",");
     const mergedExcludedCategories = [...new Set(excludedCategories)].join(",");
-    const mergedLangs = [...new Set(checkedLanguages.map((l) => l.toLowerCase()))];
+    const mergedLangs = [...new Set(includedLanguages)];
+    const mergedExcludedLangs = [...new Set(excludedLanguages)];
 
     let notice = "";
     if (page === 1 && filters) {
       const catLabel = getCategoryLabel(mergedCategories, mergedExcludedCategories);
-      const langLabel = getLanguageLabel(mergedLangs.join(","));
+      const langLabel = getLanguageLabel(mergedLangs.join(","), mergedExcludedLangs.join(","));
       const summary = `${catLabel} · ${langLabel} · ${effectiveSort}`;
 
       if (action === "1") {
@@ -611,6 +629,10 @@ class DefaultExtension extends MProvider {
           this._encodeSavedValue(mergedExcludedCategories)
         );
         this.setPref(`popularLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
+        this.setPref(
+          `popularExcludedLanguage_${this.sourceKey}`,
+          this._encodeSavedValue(mergedExcludedLangs.join(","))
+        );
         this.setPref(`popularSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[인기 탭 저장] ${summary}`;
       } else if (action === "2") {
@@ -620,28 +642,36 @@ class DefaultExtension extends MProvider {
           this._encodeSavedValue(mergedExcludedCategories)
         );
         this.setPref(`latestLanguage_${this.sourceKey}`, this._encodeSavedValue(mergedLangs[0] || ""));
+        this.setPref(
+          `latestExcludedLanguage_${this.sourceKey}`,
+          this._encodeSavedValue(mergedExcludedLangs.join(","))
+        );
         this.setPref(`latestSort_${this.sourceKey}`, this._encodeSavedValue(effectiveSort));
         notice = `[최신 탭 저장] ${summary}`;
       } else if (action === "3") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
         this.setPref(`popularExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         notice = "[인기 탭 기본값 복원]";
       } else if (action === "4") {
         this.setPref(`latestCategory_${this.sourceKey}`, "");
         this.setPref(`latestExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         notice = "[최신 탭 기본값 복원]";
       } else if (action === "5") {
         this.setPref(`popularCategory_${this.sourceKey}`, "");
         this.setPref(`popularExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`popularLanguage_${this.sourceKey}`, "");
+        this.setPref(`popularExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`popularSort_${this.sourceKey}`, "");
         this.setPref(`latestCategory_${this.sourceKey}`, "");
         this.setPref(`latestExcludedCategory_${this.sourceKey}`, "");
         this.setPref(`latestLanguage_${this.sourceKey}`, "");
+        this.setPref(`latestExcludedLanguage_${this.sourceKey}`, "");
         this.setPref(`latestSort_${this.sourceKey}`, "");
         notice = "[두 탭 모두 기본값 복원]";
       }
@@ -656,9 +686,15 @@ class DefaultExtension extends MProvider {
     }
 
     const parts = [normalizedQuery, ...extraTokens].filter(Boolean);
+    const joined = parts.join(" ");
     const primaryLang = mergedLangs[0] || "";
-    if (primaryLang && !/(?:^|\s)-?language:/i.test(parts.join(" "))) {
+    if (primaryLang && !/(?:^|\s)-?language:/i.test(joined)) {
       parts.push(`language:${primaryLang}`);
+    }
+    for (const lang of mergedExcludedLangs) {
+      if (!new RegExp(`(?:^|\\s)-language:${lang}(?:\\s|$)`, "i").test(parts.join(" "))) {
+        parts.push(`-language:${lang}`);
+      }
     }
 
     return this.listing(
@@ -669,14 +705,15 @@ class DefaultExtension extends MProvider {
         sort: effectiveSort,
       },
       notice,
-      mergedExcludedCategories
+      mergedExcludedCategories,
+      mergedExcludedLangs
     );
   }
 
   getFilterList() {
     return [
       selectFilter("sort", "정렬", SORTS),
-      checkBoxGroupFilter("language", "언어", LANGUAGES),
+      triStateGroupFilter("language", "언어", LANGUAGES),
       triStateGroupFilter("category", "종류", CATEGORIES),
       ...TAG_INPUT_FIELDS.map(([key, label]) => textFilter(key, label)),
       selectFilter("tabSave", "인기/최신 탭 저장", TAB_ACTIONS),
