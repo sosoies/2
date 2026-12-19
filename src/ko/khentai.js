@@ -2,7 +2,7 @@ const mangayomiSources = [
   {
     name: "K-Hentai",
     baseUrl: "https://k-hentai.org",
-    version: "1.0.0",
+    version: "1.0.1",
   },
 ];
 
@@ -11,10 +11,6 @@ const USER_AGENT =
 const THUMBS = "https://khentai-t.siam-cdn.net";
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
-// 필터로 걸러지는 항목이 많아도 목록이 끊기지 않도록, 앱 1페이지당 사이트 페이지를 여러 장 가져온다.
-const RAW_PAGES_PER_PAGE = 2; // 기본 언어 필터가 켜진 목록 탭에서만 사용 (그 외 1장)
-const REQUEST_GAP_MS = 400;
-const RETRY_DELAYS_MS = [1500, 3500, 7000];
 
 const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9", "10", "11"];
 const BLOCKED_TAGS = [
@@ -289,39 +285,6 @@ const uniqueName = (title, id) => {
   return `${title}${bits}`;
 };
 
-// 언어가 아닌 표식용 language 태그 (언어 없음으로 취급)
-const NON_LANGUAGE_TAGS = new Set(["translated", "rewrite", "speechless", "text cleaned"]);
-
-const getItemLanguages = (item) => {
-  const langs = new Set();
-  const tags = Array.isArray(item?.tags) ? item.tags : [];
-  for (const t of tags) {
-    const pair = Array.isArray(t?.tag) ? t.tag : [];
-    if (pair[0] === "language") {
-      const v = normalizeTagText(pair[1]);
-      if (v && !NON_LANGUAGE_TAGS.has(v)) langs.add(v);
-    }
-  }
-  const direct = normalizeTagText(item?.language ?? item?.lang ?? "");
-  if (direct && !NON_LANGUAGE_TAGS.has(direct)) langs.add(direct);
-  return langs;
-};
-
-// 한국어가 있으면 표시, 언어 정보가 아예 없으면 표시, 다른 언어만 있으면 숨김
-const passesKoreanDefault = (item) => {
-  const langs = getItemLanguages(item);
-  return langs.size === 0 || langs.has("korean");
-};
-
-const is429Error = (err) => {
-  if (!err) return false;
-  const code = Number(err.statusCode ?? err.status ?? err.code ?? 0);
-  if (code === 429) return true;
-  return /\b429\b|too many requests/i.test(String(err.message || err));
-};
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const is404Error = (err) => {
   if (!err) return false;
   const code = Number(err.statusCode ?? err.status ?? err.code ?? 0);
@@ -515,9 +478,7 @@ class DefaultExtension extends MProvider {
     }
 
     if (status && (status < 200 || status >= 300)) {
-      const errHttp = new Error(`K-Hentai 요청에 실패했습니다 (HTTP ${status}).`);
-      errHttp.statusCode = status;
-      throw errHttp;
+      throw new Error(`K-Hentai 요청에 실패했습니다 (HTTP ${status}).`);
     }
 
     return String(response?.body ?? "");
@@ -544,16 +505,14 @@ class DefaultExtension extends MProvider {
     });
   }
 
-  async listing(
-    page,
-    params,
-    notice = "",
-    excludedCategories = [],
-    excludedLanguages = [],
-    koreanDefault = false
-  ) {
+  async listing(page, params, notice = "", excludedCategories = [], excludedLanguages = []) {
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new Error("올바른 페이지 번호가 아닙니다.");
+    }
+
+    const offset = PAGE_SIZE * (page - 1);
+    if (offset > MAX_OFFSET) {
+      return { list: [], hasNextPage: false };
     }
 
     const blockedCats = new Set([
@@ -562,55 +521,23 @@ class DefaultExtension extends MProvider {
     ]);
     const blockedLangs = new Set(parseCsvIds(excludedLanguages).map((l) => l.toLowerCase()));
 
-    const fetchRaw = async (offset) => {
-      const queryString = Object.entries({ ...params, offset: offset || "" })
-        .filter(([, value]) => value !== "" && value != null)
-        .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-        .join("&");
-      let data;
-      try {
-        data = JSON.parse(await this.fetch(`/ajax/search?${queryString}`, "application/json"));
-      } catch (err) {
-        throw err instanceof SyntaxError
-          ? new Error("목록 형식이 올바르지 않습니다. 한국 밖에서는 열리지 않는 사이트입니다.")
-          : err;
-      }
-      if (!Array.isArray(data)) {
-        throw new Error("목록 형식이 올바르지 않습니다.");
-      }
-      return data;
-    };
+    const queryString = Object.entries({ ...params, offset: offset || "" })
+      .filter(([, value]) => value !== "" && value != null)
+      .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+      .join("&");
 
-    const rawPages = koreanDefault ? RAW_PAGES_PER_PAGE : 1;
-    const baseOffset = PAGE_SIZE * rawPages * (page - 1);
-    if (baseOffset > MAX_OFFSET) {
-      return { list: [], hasNextPage: false };
+    let items;
+    try {
+      items = JSON.parse(await this.fetch(`/ajax/search?${queryString}`, "application/json"));
+    } catch (err) {
+      throw err instanceof SyntaxError
+        ? new Error("목록 형식이 올바르지 않습니다. 한국 밖에서는 열리지 않는 사이트입니다.")
+        : err;
     }
 
-    const fetchRawRetry = async (offset) => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          return await fetchRaw(offset);
-        } catch (err) {
-          if (!is429Error(err) || attempt >= RETRY_DELAYS_MS.length) throw err;
-          await sleep(RETRY_DELAYS_MS[attempt]);
-        }
-      }
-    };
-
-    // 요청은 하나씩 순서대로 보낸다 (동시 요청은 429 원인).
-    const batches = [];
-    const offsets = [];
-    for (let i = 0; i < rawPages; i++) {
-      const off = baseOffset + PAGE_SIZE * i;
-      if (off > MAX_OFFSET) break;
-      if (i > 0) await sleep(REQUEST_GAP_MS);
-      offsets.push(off);
-      batches.push(await fetchRawRetry(off));
+    if (!Array.isArray(items)) {
+      throw new Error("목록 형식이 올바르지 않습니다.");
     }
-    const items = batches.flat();
-    const lastBatch = batches[batches.length - 1];
-    const lastOffset = offsets[offsets.length - 1];
 
     const map = new Map();
     if (notice) {
@@ -641,10 +568,6 @@ class DefaultExtension extends MProvider {
         continue;
       }
 
-      if (koreanDefault && !passesKoreanDefault(item)) {
-        continue;
-      }
-
       const displayName = rawTitle || (id ? `갤러리 ${id}` : "");
       if (/^\d+$/.test(id) && !seenIds.has(id) && !map.has(`/r/${id}`)) {
         seenIds.add(id);
@@ -658,8 +581,7 @@ class DefaultExtension extends MProvider {
 
     return {
       list: [...map.values()],
-      hasNextPage:
-        Array.isArray(lastBatch) && lastBatch.length > 0 && lastOffset + PAGE_SIZE <= MAX_OFFSET,
+      hasNextPage: items.length > 0 && offset + PAGE_SIZE <= MAX_OFFSET,
     };
   }
 
@@ -680,8 +602,7 @@ class DefaultExtension extends MProvider {
       },
       "",
       tp.popularExcludedCategory,
-      tp.popularExcludedLanguage,
-      !incLangs.length && !excLangs.length
+      tp.popularExcludedLanguage
     );
   }
 
@@ -702,8 +623,7 @@ class DefaultExtension extends MProvider {
       },
       "",
       tp.excludedCategory,
-      tp.excludedLanguage,
-      !incLangs.length && !excLangs.length
+      tp.excludedLanguage
     );
   }
 
