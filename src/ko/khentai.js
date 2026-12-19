@@ -12,7 +12,7 @@ const THUMBS = "https://khentai-t.siam-cdn.net";
 const PAGE_SIZE = 50;
 const MAX_OFFSET = 1000000;
 
-const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9", "11"];
+const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9", "10", "11"];
 const BLOCKED_TAGS = [
   "male:amputee", "male:anal", "male:autofellatio", "male:dickgirl_on_male", "female:farting", "male:furry", "male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:snuff", "male:scat", "male:vomit", "male:yaoi",
   "female:amputee", "female:autofellatio", "female:bbw", "female:coprophagi", "female:dickgirl_on_dickgirl", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot",
