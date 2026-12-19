@@ -14,7 +14,7 @@ const MAX_OFFSET = 1000000;
 
 const BLOCKED_CATEGORIES = ["4", "5", "7", "8", "9", "11"];
 const BLOCKED_TAGS = [
-  "male:amputee", "male:anal", "male:autofellatio", "male:dickgirl_on_male", "male:furry", "male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:snuff", "male:scat", "male:vomit", "male:yaoi",
+  "male:amputee", "male:anal", "male:autofellatio", "male:dickgirl_on_male", "female:farting", "male:furry", "male:guro", "male:goblin", "male:males only", "male:necrophilia", "male:pegging", "male:snuff", "male:scat", "male:vomit", "male:yaoi",
   "female:amputee", "female:autofellatio", "female:bbw", "female:coprophagi", "female:dickgirl_on_dickgirl", "female:furry", "female:goblin", "female:guro", "female:insect_girl", "female:insect", "female:necrophilia", "female:robot",
   "female:snuff", "female:scat", "female:shemale", "female:weight_gain", "mixed:animal_on_animal", "mixed:frottage", "other:3d", "other:3d_imageset", "other:3d_non-h", "other:ai_non-h", "other:anaglyph"
 ];
