@@ -157,7 +157,7 @@
     "baseUrl": "https://pawchive.pw",
     "version": "1.0.0",
     "isNsfw": true,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/ehentai.js",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/sosoies/2/main/src/ko/pawchive.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=256&domain=https://pawchive.pw",
     "apiUrl": ""
   },  
